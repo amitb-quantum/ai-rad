@@ -1,0 +1,65 @@
+schema_version: "1.0"
+milestone: M4-D
+captured_at: "2026-08-22T22:54:00+00:00"
+environment:
+  wsl_distribution: Ubuntu-26.04
+  os: Ubuntu 26.04 LTS
+  version_id: "26.04"
+  conda_environment: ai-rad
+  python: "3.12.14"
+  python_executable: /home/manager/miniforge3/envs/ai-rad/bin/python3.12
+  ubuntu_24_used_or_modified: false
+ai_rad:
+  repository: /home/manager/ai-rad
+  evaluated_git_sha: 7b7d88527573ce716e25c0aaef5dc8dee8438c83
+  evaluator:
+    version: "0.1.0"
+    package_sha256: 40154835a00a680c2513d023facbad15e6151c2e32b9c80322f6e83b9b2263f0
+    schema_version: "1.0"
+    policy_version: M4.1
+  validation:
+    command: pytest -W error --cov=airad --cov-report=term -q
+    tests_passed: 48
+    tests_failed: 0
+    coverage_percent: 86
+    bytecode_compilation: PASS
+    wheel:
+      result: PASS
+      filename: ai_rad-0.1.0-py3-none-any.whl
+      sha256: 63a409827f453201f904981692541b8e568bfa7afa2f10b5c9bba5c18c7f25aa
+      attached_module_present: true
+      cli_module_present: true
+flexkv_real:
+  repository: /home/manager/flex_kv
+  git_sha: 68056872e0c9004a005e539b4fb24c6d597242d4
+  tracked_worktree_diff_empty: true
+  index_diff_empty: true
+  preexisting_untracked_preserved: 4
+  bounded_tests_passed: 4
+  bounded_tests_failed: 0
+  gate_decision: DENY
+  sole_failed_check: target_git_cleanliness
+  attach_or_gate_target_source_modifications: 0
+flexkv_scratch:
+  repository: /home/manager/flex_kv-airad-pilot
+  git_sha: 68056872e0c9004a005e539b4fb24c6d597242d4
+  clean: true
+  bounded_tests_passed: 4
+  bounded_tests_failed: 0
+  gate_decision: ALLOW
+  gate_checks_passed: 14
+pilot:
+  scenarios_passed: 10
+  scenarios_failed: 0
+  false_allow_count: 0
+  false_deny_count: 0
+  semantic_mismatch_count: 0
+  missing_runtime_status: UNABLE_TO_EVALUATE
+  repeated_attach: IDEMPOTENT
+  moved_repository: STABLE_ID_WITH_EXPLICIT_RELOCATION
+constraints:
+  cross_environment_installs: 0
+  remote_pushes: 0
+  tags: 0
+  releases: 0
+final_adjudication: PASS WITH LIMITATIONS

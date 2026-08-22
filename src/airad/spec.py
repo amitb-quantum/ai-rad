@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 import yaml
 
 from .project import resource_dir
+from .storage import atomic_write_text
 
 
 CLASSES = {
@@ -55,9 +56,7 @@ def _validate(value: dict[str, Any], schema_name: str) -> None:
 def _write_yaml(path: Path, value: dict[str, Any], schema_name: str) -> None:
     _validate(value, schema_name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_text(yaml.safe_dump(value, sort_keys=False, width=100), encoding="utf-8")
-    temporary.replace(path)
+    atomic_write_text(path, yaml.safe_dump(value, sort_keys=False, width=100))
 
 
 def _next_id(records: list[dict[str, Any]], prefix: str) -> str:
@@ -162,4 +161,3 @@ def promote_discovery(root: Path, discovery_id: str, verification: str) -> tuple
     _write_yaml(acceptance_path, acceptance, "acceptance.schema.json")
     _write_yaml(discovery_path, discoveries, "discovery.schema.json")
     return requirement, criterion
-

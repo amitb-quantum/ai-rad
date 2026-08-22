@@ -70,10 +70,12 @@ def test_cli_complete_workflow_allows_release(tmp_path: Path) -> None:
     for command in commands:
         result = runner.invoke(app, command)
         assert result.exit_code == 0, result.output
+    (root / "04_implementation/example.py").write_text("VALUE = 1\n")
+    (root / "05_tests/test_example.py").write_text("def test_value():\n    assert True\n")
     (root / "06_evidence/tests.xml").write_text("<testsuite tests='1' failures='0'/>")
     (root / "06_evidence/acceptance.md").write_text("Accepted.")
     commands = [
-        ["record-tests", "--passed", "1", "--failed", "0", "--command", "pytest", "--source", "06_evidence/tests.xml", "--path", str(root)],
+        ["import-junit", "06_evidence/tests.xml", "--command", "pytest", "--path", str(root)],
         ["record-evidence", "TEST-BR-001", "--result", "PASS", "--source", "06_evidence/acceptance.md", "--human-acceptance", "--path", str(root)],
         ["freeze-spec", "--path", str(root)],
         ["gate", "--path", str(root)],

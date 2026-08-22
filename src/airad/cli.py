@@ -11,7 +11,13 @@ from rich.table import Table
 
 from .project import find_project, initialize_project, project_status, status_as_dict
 from .spec import SpecificationError, promote_discovery, record_discovery
-from .evidence import EvidenceError, record_acceptance_result, record_test_results, verify_requirement
+from .evidence import (
+    EvidenceError,
+    import_junit_results,
+    record_acceptance_result,
+    record_test_results,
+    verify_requirement,
+)
 from .gate import GateError, evaluate_gate, freeze_spec
 
 
@@ -118,14 +124,34 @@ def record_tests_command(
     source: str = typer.Option(..., help="Evidence artifact or CI run identifier."),
     path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
 ) -> None:
-    """Record a test summary without executing arbitrary commands."""
+    """Record manual diagnostic totals; manual totals are not gate-eligible."""
     try:
         root = find_project(path)
         result = record_test_results(root, passed, failed, errors, skipped, command, source)
     except (FileNotFoundError, EvidenceError) as exc:
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(2) from exc
-    console.print(f"Recorded tests: {result['passed']} passed, {result['failed']} failed, {result['errors']} errors")
+    console.print(f"Recorded manual tests: {result['passed']} passed, {result['failed']} failed, {result['errors']} errors")
+    console.print("Manual totals are diagnostic only; use import-junit for gate-eligible evidence.")
+
+
+@app.command("import-junit")
+def import_junit_command(
+    source: str = typer.Argument(..., help="Project-relative JUnit XML path."),
+    command: str = typer.Option(..., help="Exact command that generated the JUnit file."),
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
+) -> None:
+    """Deterministically import gate-eligible JUnit XML test results."""
+    try:
+        root = find_project(path)
+        result = import_junit_results(root, source, command)
+    except (FileNotFoundError, EvidenceError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    console.print(
+        f"Imported JUnit: {result['passed']} passed, {result['failed']} failed, "
+        f"{result['errors']} errors, {result['skipped']} skipped"
+    )
 
 
 @app.command("record-evidence")

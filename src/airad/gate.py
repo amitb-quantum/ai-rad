@@ -13,11 +13,13 @@ from git import InvalidGitRepositoryError, NoSuchPathError, Repo
 from jsonschema import Draft202012Validator
 import yaml
 
+from .evidence import EvidenceError, bind_source, parse_junit, snapshot_sources
 from .project import MARKDOWN_REQUIREMENTS, acceptance_state, markdown_state, resource_dir
+from .storage import atomic_write_text
 
 
 FREEZE_VERSION = "1.0"
-GATE_VERSION = "1.0"
+GATE_VERSION = "1.1"
 BASE_SPEC_PATHS = (
     "03_spec/PRODUCT_SPEC.md",
     "03_spec/SECURITY_SPEC.md",
@@ -26,7 +28,7 @@ BASE_SPEC_PATHS = (
 
 
 class GateError(ValueError):
-    """Raised when a freeze cannot be created or a gate input is malformed."""
+    """Raised when a freeze cannot be created or a gate result cannot be emitted."""
 
 
 @dataclass(frozen=True)
@@ -65,36 +67,6 @@ def _git_commit(root: Path) -> str | None:
         return None
 
 
-def freeze_spec(root: Path) -> dict[str, Any]:
-    artifact_paths = list(BASE_SPEC_PATHS)
-    requirements = root / "03_spec/REQUIREMENTS.yaml"
-    if requirements.is_file():
-        artifact_paths.append("03_spec/REQUIREMENTS.yaml")
-    missing = [relative for relative in artifact_paths if not (root / relative).is_file()]
-    if missing:
-        raise GateError(f"cannot freeze; missing specification artifacts: {', '.join(missing)}")
-
-    artifacts = []
-    for relative in artifact_paths:
-        path = root / relative
-        artifacts.append({"path": relative, "sha256": sha256_file(path), "bytes": path.stat().st_size})
-    value = {
-        "schema_version": FREEZE_VERSION,
-        "algorithm": "SHA-256",
-        "frozen_at": _now(),
-        "git_commit": _git_commit(root),
-        "artifacts": artifacts,
-    }
-    errors = _validation_errors(value, "spec-freeze.schema.json")
-    if errors:
-        raise GateError(errors[0])
-    target = root / "03_spec/SPEC_FREEZE.json"
-    temporary = target.with_name(f".{target.name}.tmp")
-    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(target)
-    return value
-
-
 def _read_json(path: Path) -> Any | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -107,6 +79,43 @@ def _read_yaml(path: Path) -> Any | None:
         return yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return None
+
+
+def freeze_spec(root: Path) -> dict[str, Any]:
+    artifact_paths = list(BASE_SPEC_PATHS)
+    requirements = root / "03_spec/REQUIREMENTS.yaml"
+    if requirements.is_file():
+        artifact_paths.append("03_spec/REQUIREMENTS.yaml")
+    missing = [relative for relative in artifact_paths if not (root / relative).is_file()]
+    if missing:
+        raise GateError(f"cannot freeze; missing specification artifacts: {', '.join(missing)}")
+    artifacts = [
+        {"path": relative, "sha256": sha256_file(root / relative), "bytes": (root / relative).stat().st_size}
+        for relative in artifact_paths
+    ]
+    git_commit = _git_commit(root)
+    target = root / "03_spec/SPEC_FREEZE.json"
+    existing = _read_json(target)
+    if (
+        isinstance(existing, dict)
+        and not _validation_errors(existing, "spec-freeze.schema.json")
+        and existing.get("algorithm") == "SHA-256"
+        and existing.get("git_commit") == git_commit
+        and existing.get("artifacts") == artifacts
+    ):
+        return existing
+    value = {
+        "schema_version": FREEZE_VERSION,
+        "algorithm": "SHA-256",
+        "frozen_at": _now(),
+        "git_commit": git_commit,
+        "artifacts": artifacts,
+    }
+    errors = _validation_errors(value, "spec-freeze.schema.json")
+    if errors:
+        raise GateError(errors[0])
+    atomic_write_text(target, json.dumps(value, indent=2) + "\n")
+    return value
 
 
 def _artifact_check(root: Path, requirements: Any) -> GateCheck:
@@ -123,7 +132,11 @@ def _artifact_check(root: Path, requirements: Any) -> GateCheck:
         failures.append(f"acceptance={state} ({detail})")
     if not isinstance(requirements, dict) or not requirements.get("requirements"):
         failures.append("requirements are missing or empty")
-    return GateCheck("required_artifact_completeness", not failures, "; ".join(failures) if failures else "all required artifacts are complete")
+    return GateCheck(
+        "required_artifact_completeness",
+        not failures,
+        "; ".join(failures) if failures else "all required artifacts are complete",
+    )
 
 
 def _schema_check(acceptance: Any, requirements: Any, evidence: Any, freeze: Any) -> GateCheck:
@@ -135,7 +148,11 @@ def _schema_check(acceptance: Any, requirements: Any, evidence: Any, freeze: Any
         (freeze, "spec-freeze.schema.json"),
     ):
         failures.extend(f"{schema_name}: {error}" for error in _validation_errors(value, schema_name))
-    return GateCheck("schema_validity", not failures, "; ".join(failures) if failures else "all structured artifacts validate")
+    return GateCheck(
+        "schema_validity",
+        not failures,
+        "; ".join(failures) if failures else "all structured artifacts validate",
+    )
 
 
 def _acceptance_check(acceptance: Any, requirements: Any) -> GateCheck:
@@ -147,8 +164,8 @@ def _acceptance_check(acceptance: Any, requirements: Any) -> GateCheck:
         return GateCheck("acceptance_criteria_validity", False, "acceptance criteria are malformed")
     if not isinstance(requirement_records, list) or not all(isinstance(item, dict) for item in requirement_records):
         return GateCheck("acceptance_criteria_validity", False, "requirements are malformed")
-    criterion_ids = [item.get("id") for item in criteria if isinstance(item, dict)]
-    requirement_ids = [item.get("id") for item in requirement_records if isinstance(item, dict)]
+    criterion_ids = [item.get("id") for item in criteria]
+    requirement_ids = [item.get("id") for item in requirement_records]
     failures: list[str] = []
     if len(criterion_ids) != len(set(criterion_ids)):
         failures.append("duplicate acceptance criterion IDs")
@@ -164,39 +181,81 @@ def _acceptance_check(acceptance: Any, requirements: Any) -> GateCheck:
         criterion_id = requirement.get("acceptance_test")
         if criterion_id not in known_criteria:
             failures.append(f"{requirement.get('id')} links unknown criterion {criterion_id}")
-    return GateCheck("acceptance_criteria_validity", not failures and bool(criteria), "; ".join(failures) if failures else ("all links are valid" if criteria else "no acceptance criteria"))
+    return GateCheck(
+        "acceptance_criteria_validity",
+        not failures and bool(criteria),
+        "; ".join(failures) if failures else ("all links are valid" if criteria else "no acceptance criteria"),
+    )
 
 
-def _source_exists(root: Path, source: Any) -> bool:
-    if not isinstance(source, str) or not source.strip():
-        return False
-    candidate = (root / source).resolve()
+def _binding_matches(root: Path, record: dict[str, Any]) -> tuple[bool, str]:
     try:
-        candidate.relative_to(root.resolve())
-    except ValueError:
-        return False
-    return candidate.is_file()
+        current = bind_source(root, record.get("source", ""))
+    except EvidenceError as exc:
+        return False, str(exc)
+    expected_hash = record.get("source_sha256")
+    expected_bytes = record.get("source_bytes")
+    if not expected_hash or expected_bytes is None:
+        return False, "source has no recorded SHA-256 binding"
+    if current["source_sha256"] != expected_hash or current["source_bytes"] != expected_bytes:
+        return False, f"source content changed: {current['source']}"
+    return True, f"source bound: {current['source']}"
 
 
 def _test_check(root: Path, evidence: Any) -> GateCheck:
     results = evidence.get("test_results") if isinstance(evidence, dict) else None
     if not isinstance(results, dict):
         return GateCheck("test_results", False, "test results are missing")
-    passed = results.get("passed", 0)
-    failed = results.get("failed", 0)
-    errors = results.get("errors", 0)
-    source = results.get("source")
-    source_ok = _source_exists(root, source)
-    ok = isinstance(passed, int) and passed > 0 and failed == 0 and errors == 0 and source_ok
-    return GateCheck("test_results", ok, f"passed={passed}, failed={failed}, errors={errors}, source={source or 'unknown'}, source_exists={source_ok}")
+    if results.get("importer") != "junit":
+        return GateCheck("test_results", False, "test results were not derived by the JUnit importer")
+    bound, binding_detail = _binding_matches(root, results)
+    if not bound:
+        return GateCheck("test_results", False, binding_detail)
+    try:
+        source_path = (root.resolve() / results["source"]).resolve()
+        imported = parse_junit(source_path)
+    except (EvidenceError, KeyError) as exc:
+        return GateCheck("test_results", False, str(exc))
+    recorded = {key: results.get(key) for key in ("passed", "failed", "errors", "skipped")}
+    if imported != recorded:
+        return GateCheck("test_results", False, f"recorded totals differ from JUnit: recorded={recorded}, imported={imported}")
+    ok = imported["passed"] > 0 and imported["failed"] == 0 and imported["errors"] == 0
+    return GateCheck(
+        "test_results",
+        ok,
+        f"importer=junit, passed={imported['passed']}, failed={imported['failed']}, errors={imported['errors']}, skipped={imported['skipped']}, {binding_detail}",
+    )
+
+
+def _source_snapshot_check(root: Path, evidence: Any) -> GateCheck:
+    results = evidence.get("test_results") if isinstance(evidence, dict) else None
+    recorded = results.get("source_snapshot") if isinstance(results, dict) else None
+    if not isinstance(recorded, dict) or not recorded.get("files"):
+        return GateCheck("evaluated_source_binding", False, "evaluated source snapshot is missing or empty")
+    current = snapshot_sources(root)
+    if current != recorded:
+        return GateCheck("evaluated_source_binding", False, "governed implementation or tests changed after test capture")
+    return GateCheck(
+        "evaluated_source_binding",
+        True,
+        f"SHA-256 snapshot matches {len(current['files'])} governed files",
+    )
 
 
 def _critical_check(requirements: Any) -> GateCheck:
     records = requirements.get("requirements", []) if isinstance(requirements, dict) else []
     if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
         return GateCheck("unresolved_critical_requirements", False, "requirements are malformed")
-    unresolved = [item.get("id", "unknown") for item in records if item.get("severity") == "critical" and item.get("status") != "verified"]
-    return GateCheck("unresolved_critical_requirements", not unresolved, f"unresolved: {', '.join(unresolved)}" if unresolved else "no unresolved critical requirements")
+    unresolved = [
+        item.get("id", "unknown")
+        for item in records
+        if item.get("severity") == "critical" and item.get("status") != "verified"
+    ]
+    return GateCheck(
+        "unresolved_critical_requirements",
+        not unresolved,
+        f"unresolved: {', '.join(unresolved)}" if unresolved else "no unresolved critical requirements",
+    )
 
 
 def _evidence_check(root: Path, acceptance: Any, evidence: Any) -> GateCheck:
@@ -206,14 +265,22 @@ def _evidence_check(root: Path, acceptance: Any, evidence: Any) -> GateCheck:
         return GateCheck("evidence_completeness", False, "acceptance criteria are malformed")
     if not isinstance(results, list) or not all(isinstance(item, dict) for item in results):
         return GateCheck("evidence_completeness", False, "acceptance evidence is malformed")
-    latest = {item.get("criterion_id"): item for item in results if isinstance(item, dict)}
-    missing = [
-        item.get("id") for item in criteria
-        if latest.get(item.get("id"), {}).get("result") != "PASS"
-        or not _source_exists(root, latest.get(item.get("id"), {}).get("source"))
-    ]
-    ok = bool(criteria) and not missing
-    return GateCheck("evidence_completeness", ok, f"missing passing evidence: {', '.join(str(item) for item in missing)}" if missing else ("all criteria have passing evidence" if criteria else "no acceptance criteria to evidence"))
+    latest = {item.get("criterion_id"): item for item in results}
+    failures: list[str] = []
+    for criterion in criteria:
+        criterion_id = criterion.get("id")
+        record = latest.get(criterion_id)
+        if not isinstance(record, dict) or record.get("result") != "PASS":
+            failures.append(f"{criterion_id} has no latest PASS result")
+            continue
+        bound, detail = _binding_matches(root, record)
+        if not bound:
+            failures.append(f"{criterion_id}: {detail}")
+    return GateCheck(
+        "evidence_completeness",
+        bool(criteria) and not failures,
+        "; ".join(failures) if failures else ("all criteria have content-bound passing evidence" if criteria else "no acceptance criteria to evidence"),
+    )
 
 
 def _drift_check(root: Path, freeze: Any) -> GateCheck:
@@ -236,12 +303,12 @@ def evaluate_gate(root: Path, write: bool = True) -> dict[str, Any]:
     requirements = _read_yaml(root / "03_spec/REQUIREMENTS.yaml")
     evidence = _read_json(root / "06_evidence/EVIDENCE.json")
     freeze = _read_json(root / "03_spec/SPEC_FREEZE.json")
-
     checks = [
         _artifact_check(root, requirements),
         _schema_check(acceptance, requirements, evidence, freeze),
         _acceptance_check(acceptance, requirements),
         _test_check(root, evidence),
+        _source_snapshot_check(root, evidence),
         _critical_check(requirements),
         _evidence_check(root, acceptance, evidence),
         _drift_check(root, freeze),
@@ -262,7 +329,7 @@ def evaluate_gate(root: Path, write: bool = True) -> dict[str, Any]:
     if write:
         release = root / "07_release"
         release.mkdir(parents=True, exist_ok=True)
-        (release / "GATE_RESULT.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        atomic_write_text(release / "GATE_RESULT.json", json.dumps(result, indent=2) + "\n")
         lines = [
             "# AI-RAD Release Gate Report", "", f"- Evaluated: `{result['evaluated_at']}`",
             f"- Decision: **{decision}**", "- Policy: fail closed", "", "## Checks", "",
@@ -270,5 +337,5 @@ def evaluate_gate(root: Path, write: bool = True) -> dict[str, Any]:
         for check in checks:
             lines.append(f"- **{'PASS' if check.passed else 'FAIL'} — {check.name}:** {check.detail}")
         lines.extend(["", f"## Production Gate: {decision}", ""])
-        (release / "RELEASE_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
+        atomic_write_text(release / "RELEASE_REPORT.md", "\n".join(lines))
     return result

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from airad.evidence import record_acceptance_result, record_test_results, verify_requirement
+from airad.evidence import import_junit_results, record_acceptance_result, record_test_results, verify_requirement
 from airad.gate import evaluate_gate, freeze_spec
 from airad.project import MARKDOWN_REQUIREMENTS, initialize_project, project_status
 from airad.spec import promote_discovery, record_discovery
@@ -20,13 +20,15 @@ def _project_with_requirement(tmp_path: Path, severity: str = "critical") -> Pat
     _complete_markdown(root)
     record_discovery(root, "The system MUST enforce the promoted behavior.", "behavior", severity)
     promote_discovery(root, "DISC-001", "Exercise the behavior and assert the expected result.")
+    (root / "04_implementation/example.py").write_text("def behavior():\n    return True\n")
+    (root / "05_tests/test_example.py").write_text("def test_behavior():\n    assert True\n")
     return root
 
 
 def _add_passing_evidence(root: Path) -> None:
     (root / "06_evidence/pytest.xml").write_text("<testsuite tests='5' failures='0'/>")
     (root / "06_evidence/TEST-BR-001.md").write_text("Observed expected behavior.")
-    record_test_results(root, 5, 0, 0, 0, "pytest", "06_evidence/pytest.xml")
+    import_junit_results(root, "06_evidence/pytest.xml", "pytest")
     record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md", True)
 
 
@@ -74,7 +76,7 @@ def test_evidence_change_invalidates_status_allow(tmp_path: Path) -> None:
     _add_passing_evidence(root)
     freeze_spec(root)
     assert evaluate_gate(root)["decision"] == "ALLOW"
-    (root / "06_evidence/TEST-BR-001.md").unlink()
+    (root / "06_evidence/TEST-BR-001.md").write_text("Changed after capture.")
     _, status_decision = project_status(root)
     assert status_decision == "DENY"
 
@@ -93,7 +95,7 @@ def test_failed_test_evidence_denies(tmp_path: Path) -> None:
     root = _project_with_requirement(tmp_path, severity="high")
     (root / "06_evidence/pytest.xml").write_text("<testsuite tests='5' failures='1'/>")
     (root / "06_evidence/TEST-BR-001.md").write_text("Observed expected behavior.")
-    record_test_results(root, 4, 1, 0, 0, "pytest", "06_evidence/pytest.xml")
+    import_junit_results(root, "06_evidence/pytest.xml", "pytest")
     record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md")
     freeze_spec(root)
     result = evaluate_gate(root)
@@ -103,12 +105,12 @@ def test_failed_test_evidence_denies(tmp_path: Path) -> None:
 
 def test_missing_evidence_source_denies(tmp_path: Path) -> None:
     root = _project_with_requirement(tmp_path, severity="high")
-    record_test_results(root, 5, 0, 0, 0, "pytest", "06_evidence/missing.xml")
-    record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/missing.md")
+    _add_passing_evidence(root)
     freeze_spec(root)
+    (root / "06_evidence/pytest.xml").unlink()
     result = evaluate_gate(root)
     assert result["decision"] == "DENY"
-    assert "source_exists=False" in next(item for item in result["checks"] if item["name"] == "test_results")["detail"]
+    assert "not an existing file" in next(item for item in result["checks"] if item["name"] == "test_results")["detail"]
 
 
 def test_malformed_structured_input_denies_without_exception(tmp_path: Path) -> None:
@@ -117,3 +119,90 @@ def test_malformed_structured_input_denies_without_exception(tmp_path: Path) -> 
     result = evaluate_gate(root)
     assert result["decision"] == "DENY"
     assert next(item for item in result["checks"] if item["name"] == "schema_validity")["passed"] is False
+
+
+def test_manual_totals_cannot_produce_allow(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    (root / "06_evidence/pytest.xml").write_text("<testsuite tests='5' failures='1'/>")
+    (root / "06_evidence/TEST-BR-001.md").write_text("Observed expected behavior.")
+    record_test_results(root, 5, 0, 0, 0, "pytest", "06_evidence/pytest.xml")
+    record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md")
+    freeze_spec(root)
+    result = evaluate_gate(root)
+    assert result["decision"] == "DENY"
+    assert "not derived by the JUnit importer" in next(
+        item for item in result["checks"] if item["name"] == "test_results"
+    )["detail"]
+
+
+def test_governed_source_change_after_capture_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    freeze_spec(root)
+    assert evaluate_gate(root)["decision"] == "ALLOW"
+    (root / "04_implementation/example.py").write_text("def behavior():\n    return False\n")
+    result = evaluate_gate(root)
+    assert result["decision"] == "DENY"
+    assert next(item for item in result["checks"] if item["name"] == "evaluated_source_binding")["passed"] is False
+
+
+def test_identical_evidence_and_freeze_operations_are_idempotent(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    evidence_path = root / "06_evidence/EVIDENCE.json"
+    before = evidence_path.read_bytes()
+    record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md", True)
+    assert evidence_path.read_bytes() == before
+    first_freeze = freeze_spec(root)
+    freeze_bytes = (root / "03_spec/SPEC_FREEZE.json").read_bytes()
+    second_freeze = freeze_spec(root)
+    assert second_freeze == first_freeze
+    assert (root / "03_spec/SPEC_FREEZE.json").read_bytes() == freeze_bytes
+
+
+def test_repeated_gate_is_semantically_deterministic_and_explainable(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    freeze_spec(root)
+    first = evaluate_gate(root, write=False)
+    second = evaluate_gate(root, write=False)
+    for result in (first, second):
+        result.pop("evaluated_at")
+    assert first == second
+    assert first["decision"] == "ALLOW"
+    assert all(check["passed"] and check["detail"] for check in first["checks"])
+
+
+def test_deny_has_named_nonempty_blocking_reason(tmp_path: Path) -> None:
+    root = initialize_project(tmp_path / "demo", "demo")
+    result = evaluate_gate(root, write=False)
+    blockers = [check for check in result["checks"] if not check["passed"]]
+    assert result["decision"] == "DENY"
+    assert blockers
+    assert all(check["name"] and check["detail"] for check in blockers)
+
+
+def test_status_is_pure_and_does_not_mutate_project(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    freeze_spec(root)
+    before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    first = project_status(root)
+    second = project_status(root)
+    after = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    assert first == second
+    assert after == before
+
+
+def test_partial_canonical_state_denies_and_valid_restore_recovers(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    freeze_spec(root)
+    requirements = root / "03_spec/REQUIREMENTS.yaml"
+    valid = requirements.read_text()
+    (root / "03_spec/.REQUIREMENTS.yaml.interrupted.tmp").write_text("requirements:")
+    assert evaluate_gate(root, write=False)["decision"] == "ALLOW"
+    requirements.write_text("schema_version: '1.0'\nrequirements:")
+    assert evaluate_gate(root, write=False)["decision"] == "DENY"
+    requirements.write_text(valid)
+    assert evaluate_gate(root, write=False)["decision"] == "ALLOW"

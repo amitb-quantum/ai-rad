@@ -12,6 +12,8 @@ from typing import Iterable
 import yaml
 from jsonschema import Draft202012Validator
 
+from .storage import atomic_write_text
+
 
 MANIFEST_VERSION = "1.0"
 PLACEHOLDERS = ("[TODO]", "TBD", "TODO")
@@ -87,9 +89,7 @@ def initialize_project(destination: Path, project_name: str) -> Path:
             "03_spec/ACCEPTANCE_CRITERIA.yaml",
         ],
     }
-    (destination / "AIRAD_MANIFEST.yaml").write_text(
-        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
-    )
+    atomic_write_text(destination / "AIRAD_MANIFEST.yaml", yaml.safe_dump(manifest, sort_keys=False))
     return destination
 
 

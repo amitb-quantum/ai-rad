@@ -42,7 +42,8 @@ Freeze and gate a completed specification:
 
 ```bash
 airad verify-requirement BR-001
-airad record-tests --passed 42 --failed 0 --command "pytest" --source 06_evidence/pytest.xml
+pytest --junitxml=06_evidence/pytest.xml
+airad import-junit 06_evidence/pytest.xml --command "pytest --junitxml=06_evidence/pytest.xml"
 airad record-evidence TEST-BR-001 --result PASS --source 06_evidence/TEST-BR-001.md
 airad freeze-spec
 airad gate
@@ -51,3 +52,5 @@ airad gate
 `airad gate` writes `07_release/GATE_RESULT.json` and `07_release/RELEASE_REPORT.md`. It exits with code 1 on `DENY`, making it suitable for CI. See [docs/release-gate.md](docs/release-gate.md).
 
 Evidence `--source` values are project-relative paths to existing files. AI-RAD rejects missing files and paths outside the project.
+
+JUnit imports and acceptance evidence are bound to the SHA-256 and byte size of their source artifacts. JUnit capture also records a deterministic snapshot of files under `04_implementation` and `05_tests`; later changes deny the gate. The legacy `record-tests` command remains available for diagnostics, but manual totals are intentionally not gate-eligible.

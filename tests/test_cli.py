@@ -75,9 +75,9 @@ def test_cli_complete_workflow_allows_release(tmp_path: Path) -> None:
     (root / "06_evidence/tests.xml").write_text("<testsuite tests='1' failures='0'/>")
     (root / "06_evidence/acceptance.md").write_text("Accepted.")
     commands = [
+        ["freeze-spec", "--path", str(root)],
         ["import-junit", "06_evidence/tests.xml", "--command", "pytest", "--path", str(root)],
         ["record-evidence", "TEST-BR-001", "--result", "PASS", "--source", "06_evidence/acceptance.md", "--human-acceptance", "--path", str(root)],
-        ["freeze-spec", "--path", str(root)],
         ["gate", "--path", str(root)],
     ]
     for command in commands:

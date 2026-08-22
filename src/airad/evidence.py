@@ -61,6 +61,13 @@ def bind_source(root: Path, source: str) -> dict[str, Any]:
     return {"source": relative, "source_sha256": _sha256(path), "source_bytes": path.stat().st_size}
 
 
+def bind_spec_freeze(root: Path) -> str:
+    freeze = root / "03_spec/SPEC_FREEZE.json"
+    if not freeze.is_file():
+        raise EvidenceError("specification must be frozen before recording evidence")
+    return _sha256(freeze)
+
+
 def snapshot_sources(root: Path) -> dict[str, Any]:
     records: list[dict[str, Any]] = []
     for directory in SNAPSHOT_DIRECTORIES:
@@ -186,6 +193,7 @@ def _record_tests(
         **bind_source(root, source),
         "importer": importer,
         "source_snapshot": snapshot_sources(root),
+        "spec_freeze_sha256": bind_spec_freeze(root),
         "recorded_at": _now(),
     }
     if _same_without_timestamp(value.get("test_results"), result):
@@ -244,6 +252,7 @@ def record_acceptance_result(
         "criterion_id": criterion_id,
         "result": result,
         **bind_source(root, source),
+        "spec_freeze_sha256": bind_spec_freeze(root),
         "human_acceptance": human_acceptance,
         "recorded_at": _now(),
     }

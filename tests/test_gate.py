@@ -26,6 +26,7 @@ def _project_with_requirement(tmp_path: Path, severity: str = "critical") -> Pat
 
 
 def _add_passing_evidence(root: Path) -> None:
+    freeze_spec(root)
     (root / "06_evidence/pytest.xml").write_text("<testsuite tests='5' failures='0'/>")
     (root / "06_evidence/TEST-BR-001.md").write_text("Observed expected behavior.")
     import_junit_results(root, "06_evidence/pytest.xml", "pytest")
@@ -95,6 +96,7 @@ def test_failed_test_evidence_denies(tmp_path: Path) -> None:
     root = _project_with_requirement(tmp_path, severity="high")
     (root / "06_evidence/pytest.xml").write_text("<testsuite tests='5' failures='1'/>")
     (root / "06_evidence/TEST-BR-001.md").write_text("Observed expected behavior.")
+    freeze_spec(root)
     import_junit_results(root, "06_evidence/pytest.xml", "pytest")
     record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md")
     freeze_spec(root)
@@ -125,6 +127,7 @@ def test_manual_totals_cannot_produce_allow(tmp_path: Path) -> None:
     root = _project_with_requirement(tmp_path, severity="high")
     (root / "06_evidence/pytest.xml").write_text("<testsuite tests='5' failures='1'/>")
     (root / "06_evidence/TEST-BR-001.md").write_text("Observed expected behavior.")
+    freeze_spec(root)
     record_test_results(root, 5, 0, 0, 0, "pytest", "06_evidence/pytest.xml")
     record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md")
     freeze_spec(root)
@@ -144,6 +147,20 @@ def test_governed_source_change_after_capture_denies(tmp_path: Path) -> None:
     result = evaluate_gate(root)
     assert result["decision"] == "DENY"
     assert next(item for item in result["checks"] if item["name"] == "evaluated_source_binding")["passed"] is False
+
+
+def test_refreezing_changed_spec_does_not_reuse_old_evidence(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    assert evaluate_gate(root)["decision"] == "ALLOW"
+    acceptance = root / "03_spec/ACCEPTANCE_CRITERIA.yaml"
+    acceptance.write_text(acceptance.read_text().replace("Verify requirement", "New meaning for requirement"))
+    freeze_spec(root)
+    result = evaluate_gate(root)
+    assert result["decision"] == "DENY"
+    assert "different specification freeze" in next(
+        item for item in result["checks"] if item["name"] == "test_results"
+    )["detail"]
 
 
 def test_identical_evidence_and_freeze_operations_are_idempotent(tmp_path: Path) -> None:

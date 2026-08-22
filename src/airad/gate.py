@@ -202,6 +202,18 @@ def _binding_matches(root: Path, record: dict[str, Any]) -> tuple[bool, str]:
     return True, f"source bound: {current['source']}"
 
 
+def _freeze_binding_matches(root: Path, record: dict[str, Any]) -> tuple[bool, str]:
+    freeze = root / "03_spec/SPEC_FREEZE.json"
+    expected = record.get("spec_freeze_sha256")
+    if not expected:
+        return False, "evidence has no recorded specification-freeze binding"
+    if not freeze.is_file():
+        return False, "specification freeze is missing"
+    if sha256_file(freeze) != expected:
+        return False, "evidence was captured against a different specification freeze"
+    return True, "specification freeze binding matches"
+
+
 def _test_check(root: Path, evidence: Any) -> GateCheck:
     results = evidence.get("test_results") if isinstance(evidence, dict) else None
     if not isinstance(results, dict):
@@ -211,6 +223,9 @@ def _test_check(root: Path, evidence: Any) -> GateCheck:
     bound, binding_detail = _binding_matches(root, results)
     if not bound:
         return GateCheck("test_results", False, binding_detail)
+    freeze_bound, freeze_detail = _freeze_binding_matches(root, results)
+    if not freeze_bound:
+        return GateCheck("test_results", False, freeze_detail)
     try:
         source_path = (root.resolve() / results["source"]).resolve()
         imported = parse_junit(source_path)
@@ -223,7 +238,7 @@ def _test_check(root: Path, evidence: Any) -> GateCheck:
     return GateCheck(
         "test_results",
         ok,
-        f"importer=junit, passed={imported['passed']}, failed={imported['failed']}, errors={imported['errors']}, skipped={imported['skipped']}, {binding_detail}",
+        f"importer=junit, passed={imported['passed']}, failed={imported['failed']}, errors={imported['errors']}, skipped={imported['skipped']}, {binding_detail}, {freeze_detail}",
     )
 
 
@@ -276,6 +291,10 @@ def _evidence_check(root: Path, acceptance: Any, evidence: Any) -> GateCheck:
         bound, detail = _binding_matches(root, record)
         if not bound:
             failures.append(f"{criterion_id}: {detail}")
+            continue
+        freeze_bound, freeze_detail = _freeze_binding_matches(root, record)
+        if not freeze_bound:
+            failures.append(f"{criterion_id}: {freeze_detail}")
     return GateCheck(
         "evidence_completeness",
         bool(criteria) and not failures,

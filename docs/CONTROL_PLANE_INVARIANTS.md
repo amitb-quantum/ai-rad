@@ -12,6 +12,7 @@ These invariants are decision rules, not coverage targets. Unless explicitly sta
 - **INV-006 — Evidence binding:** A changed, missing, or path-escaping evidence source cannot produce `ALLOW`.
 - **INV-007 — Evaluated-source binding:** A change to governed implementation or test files after test capture cannot produce `ALLOW`.
 - **INV-008 — Deterministic test import:** Gate-relevant test totals must be derived from a supported machine-readable result, initially JUnit XML; contradictory manual totals cannot produce `ALLOW`.
+- **INV-008A — Evidence-to-spec binding:** Evidence captured against one specification freeze cannot support a different or re-frozen specification.
 - **INV-009 — Explainable allow:** Every `ALLOW` has a machine-readable result in which every named gate check passed.
 - **INV-010 — Explainable deny:** Every `DENY` identifies at least one named failed check and a non-empty blocking detail.
 
@@ -47,6 +48,7 @@ Unknown fields do not gain permissive meaning. Schema-invalid extensions deny un
 - INV-006: `test_evidence_change_invalidates_status_allow`, `test_evidence_source_cannot_escape_project`
 - INV-007: `test_governed_source_change_after_capture_denies`
 - INV-008: `test_manual_totals_cannot_produce_allow`, `test_junit_import_derives_case_results`
+- INV-008A: `test_refreezing_changed_spec_does_not_reuse_old_evidence`
 - INV-009: `test_complete_frozen_project_is_allowed`, `test_repeated_gate_is_semantically_deterministic_and_explainable`
 - INV-010: `test_deny_has_named_nonempty_blocking_reason`
 - INV-011: `test_status_is_pure_and_does_not_mutate_project`

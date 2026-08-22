@@ -39,6 +39,7 @@
           "source": {"type": "string", "minLength": 1},
           "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "source_bytes": {"type": "integer", "minimum": 0},
+          "spec_freeze_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "human_acceptance": {"type": "boolean"},
           "recorded_at": {"type": "string", "format": "date-time"}
         },
@@ -59,6 +60,7 @@
         "source_bytes": {"type": "integer", "minimum": 0},
         "importer": {"enum": ["manual", "junit"]},
         "source_snapshot": {"$ref": "#/$defs/source_snapshot"},
+        "spec_freeze_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "recorded_at": {"type": "string", "format": "date-time"}
       },
       "additionalProperties": false

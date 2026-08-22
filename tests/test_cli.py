@@ -26,3 +26,19 @@ def test_cli_init_does_not_overwrite(tmp_path: Path) -> None:
     assert result.exit_code == 2
     assert (target / "important.txt").read_text() == "safe"
 
+
+def test_cli_discover_and_promote(tmp_path: Path) -> None:
+    assert runner.invoke(app, ["init", "sample", "--parent", str(tmp_path)]).exit_code == 0
+    root = tmp_path / "sample"
+    result = runner.invoke(app, [
+        "discover", "Users must not approve their own requests", "--class", "authorization",
+        "--severity", "critical", "--path", str(root),
+    ])
+    assert result.exit_code == 0, result.output
+    assert "DISC-001" in result.output
+    result = runner.invoke(app, [
+        "promote", "DISC-001", "--verification", "Self-approval returns forbidden",
+        "--path", str(root),
+    ])
+    assert result.exit_code == 0, result.output
+    assert "DISC-001 -> BR-001 -> TEST-BR-001" in result.output

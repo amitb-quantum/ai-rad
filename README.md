@@ -27,3 +27,14 @@ The generated project starts incomplete by design. Fill the intent, value, disco
 
 See [docs/methodology.md](docs/methodology.md) and [docs/status-semantics.md](docs/status-semantics.md).
 
+Promote prototype discoveries without an LLM dependency:
+
+```bash
+airad discover "An expense submitter MUST NOT approve their own expense." \
+  --class authorization --severity critical --during prototype
+airad promote DISC-001 \
+  --verification "Attempt self-approval and assert that authorization is denied."
+```
+
+This produces stable linked IDs (`DISC-001 -> BR-001 -> TEST-BR-001`) and retains the source artifact and promotion timestamp. See [docs/discovery-promotion.md](docs/discovery-promotion.md).
+

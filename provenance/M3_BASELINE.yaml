@@ -1,0 +1,36 @@
+schema_version: "1.0"
+milestone: M3-A
+captured_at: "2026-08-22T13:34:04-07:00"
+environment:
+  wsl_distribution: Ubuntu-26.04
+  os: Ubuntu 26.04 LTS
+  version_id: "26.04"
+  conda_environment: ai-rad
+  conda_prefix: /home/manager/miniforge3/envs/ai-rad
+  python: "3.12.14"
+repository:
+  path: /home/manager/ai-rad
+  branch: main
+  git_sha: 41ea13484610fec004a19fb85206ae5995c2345b
+  clean_before_baseline: true
+validation:
+  test_command: pytest -W error --cov=airad --cov-report=term-missing -q
+  tests_passed: 21
+  tests_failed: 0
+  coverage_percent: 85
+  bytecode_compilation: PASS
+  wheel:
+    result: PASS
+    filename: ai_rad-0.1.0-py3-none-any.whl
+    sha256: f1f1db58876a51e4a321a64ff245f499b8adbe0163ce017fa06a53852558c105
+    packaged_schemas: 7
+    packaged_templates: 7
+  cli_smoke:
+    allow_path: PASS
+    deny_path: PASS
+    allow_test: tests/test_cli.py::test_cli_complete_workflow_allows_release
+    deny_test: tests/test_cli.py::test_cli_gate_denial_has_ci_exit_code_and_reports
+reproduction_result: PASS
+notes:
+  - The M2 closeout reproduced without investigation or remediation.
+  - Ubuntu-24.04-Backup was not used for baseline execution or modification.

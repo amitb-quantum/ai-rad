@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-rad.local/schemas/evidence.schema.json",
+  "title": "AI-RAD evidence",
+  "type": "object",
+  "required": ["schema_version", "acceptance_results", "test_results"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "acceptance_results": {"type": "array"},
+    "test_results": {"type": ["object", "null"]}
+  },
+  "additionalProperties": false
+}
+

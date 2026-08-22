@@ -1,0 +1,17 @@
+name: ai-rad
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - typer
+  - rich
+  - pydantic
+  - pyyaml
+  - jsonschema
+  - gitpython
+  - pytest
+  - pytest-cov
+  - pip
+  - pip:
+      - -e .
+

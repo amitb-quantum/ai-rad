@@ -1,0 +1,16 @@
+schema_version: '1.0'
+project: example-project
+lifecycle:
+- intent
+- value_hypothesis
+- prototype
+- discovery
+- specification
+- acceptance_tests
+- implementation
+- evidence
+- release_gate
+authoritative_artifacts:
+- 03_spec/PRODUCT_SPEC.md
+- 03_spec/SECURITY_SPEC.md
+- 03_spec/ACCEPTANCE_CRITERIA.yaml

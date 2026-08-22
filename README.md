@@ -1,0 +1,29 @@
+# AI-RAD
+
+AI-RAD is a small, deterministic framework for turning discoveries from rapid AI-assisted prototypes into durable specifications, acceptance criteria, evidence, and explicit release decisions.
+
+The lifecycle is:
+
+`Intent -> Value Hypothesis -> Prototype -> Discovery -> Specification -> Acceptance Tests -> Implementation -> Evidence -> Release Gate`
+
+A prototype is a learning instrument. It is not production software merely because it appears to work.
+
+## Install for development
+
+```bash
+conda env create -f environment.yml
+conda activate ai-rad
+```
+
+## Initial workflow
+
+```bash
+airad init my-project
+cd my-project
+airad status
+```
+
+The generated project starts incomplete by design. Fill the intent, value, discovery, specification, acceptance, test, and evidence artifacts. AI-RAD never treats file existence alone as proof of completion.
+
+See [docs/methodology.md](docs/methodology.md) and [docs/status-semantics.md](docs/status-semantics.md).
+

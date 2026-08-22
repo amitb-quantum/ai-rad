@@ -1,0 +1,21 @@
+schema_version: "1.0"
+verified_at: "2026-08-22T13:03:20-07:00"
+distribution:
+  wsl_name: Ubuntu-26.04
+  pretty_name: Ubuntu 26.04 LTS
+  version_id: "26.04"
+  codename: resolute
+kernel: "6.18.33.2-microsoft-standard-WSL2"
+user: manager
+authoritative_workspace: /home/manager/ai-rad
+windows_surface: C:\\Users\\amitb\\Documents\\RAD
+conda:
+  distribution: /home/manager/miniforge3
+  environment: ai-rad
+  prefix: /home/manager/miniforge3/envs/ai-rad
+  python: "3.12.14"
+verification_result: PASS
+notes:
+  - All project execution and Git operations are explicitly targeted to Ubuntu-26.04.
+  - Ubuntu-24.04-Backup was not used for project execution or modification.
+

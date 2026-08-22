@@ -123,3 +123,10 @@ The independent pilot is `/home/manager/ai-rad-pilot`, an eight-test in-memory a
 - Crash events: 0
 - Workflow defects recorded: 12 (3 release-blocking, 2 high, 3 medium, 4 low/positive)
 
+## M3 disposition
+
+- Fixed: DOG-002, DOG-003, DOG-004, DOG-005, DOG-006, and DOG-012.
+- Partially mitigated: DOG-009; individual writes are durable and atomic, while journaled multi-file promotion remains deferred.
+- Retained positive controls: DOG-001, DOG-007, and DOG-008.
+- Deferred with explicit design requirements: DOG-010 human policy and DOG-011 direct/attached requirement authoring.
+- Additional final-assessment fix: all evidence is bound to the exact specification freeze, so re-freezing changed specifications invalidates older evidence.

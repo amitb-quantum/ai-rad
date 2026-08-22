@@ -1,0 +1,42 @@
+schema_version: "1.0"
+milestone: M3-E
+captured_at: "2026-08-22T13:54:32-07:00"
+environment:
+  wsl_distribution: Ubuntu-26.04
+  os: Ubuntu 26.04 LTS
+  version_id: "26.04"
+  conda_environment: ai-rad
+  python: "3.12.14"
+repositories:
+  ai_rad:
+    path: /home/manager/ai-rad
+    code_sha: 8d4e5a5ce477296e18aa0e4aa1951ad38cd2668e
+    clean_at_validation: true
+  pilot:
+    path: /home/manager/ai-rad-pilot
+    sha: 9f03e83ff48016051ff381e151abde90fb3f13ed
+    clean_at_validation: true
+validation:
+  ai_rad_tests_passed: 34
+  ai_rad_tests_failed: 0
+  coverage_percent: 85
+  warnings_as_errors: PASS
+  bytecode_compilation: PASS
+  wheel:
+    result: PASS
+    filename: ai_rad-0.1.0-py3-none-any.whl
+    sha256: 2631c803da14f8e5e13792b3da7fc07f3ee7c81c738df30e6a7fa1a8c6257429
+    packaged_schemas: 7
+    packaged_templates: 7
+    storage_module_packaged: true
+  pilot_tests_passed: 8
+  pilot_tests_failed: 0
+  required_scenarios: 10
+  additional_deny_checks: 2
+  initial_false_allow_events: 3
+  final_false_allow_events: 0
+  final_false_deny_events: 0
+  final_crash_events: 0
+adjudication: PASS WITH LIMITATIONS
+ubuntu_24_04_used_or_modified: false
+

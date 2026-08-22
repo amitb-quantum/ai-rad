@@ -1,0 +1,68 @@
+schema_version: "1.0"
+milestone: M4-A
+captured_at: "2026-08-22T00:00:00-07:00"
+control_plane:
+  repository: /home/manager/ai-rad
+  branch: main
+  git_sha: 4176d9aef30cf5a630e809a278e6e29020d4e8df
+  clean: true
+  wsl_distribution: Ubuntu-26.04
+  os: Ubuntu 26.04 LTS
+  conda_environment: ai-rad
+  python: "3.12.14"
+  validation:
+    tests_passed: 34
+    tests_failed: 0
+    coverage_percent: 85
+target:
+  repository: /home/manager/flex_kv
+  branch: main
+  git_sha: 68056872e0c9004a005e539b4fb24c6d597242d4
+  origin: https://github.com/amitb-gpu/flex_kv.git
+  clean: false
+  tracked_changes: false
+  preexisting_untracked:
+    - GEMINI.md
+    - README.md:Zone.Identifier
+    - gemini_assistant.py
+    - scripts/review_scheduler.py
+  build_system: setuptools via pyproject.toml
+  test_system: pytest
+  expected_environment: flexkv
+  python: "3.11.15"
+  bounded_validation:
+    command: >-
+      PYTHONDONTWRITEBYTECODE=1 conda run -n flexkv pytest -p no:cacheprovider -q
+      tests/test_block_allocator.py tests/test_radix_cache.py
+    passed: 4
+    failed: 0
+    duration_seconds: 2.14
+scope_proposal:
+  approval: DRAFT
+  governed_paths:
+    - src/**
+    - tests/**
+    - benchmarks/**
+    - configs/**
+    - .github/workflows/ci.yml
+    - .gitignore
+    - README.md
+    - pyproject.toml
+    - requirements.txt
+    - setup.py
+    - scripts/run_demo.py
+  excluded_paths:
+    - .git/**
+    - .pytest_cache/**
+    - '**/__pycache__/**'
+    - '**/*.py[cod]'
+    - src/*.egg-info/**
+    - build/**
+    - dist/**
+    - .venv/**
+    - '**/*:Zone.Identifier'
+constraints:
+  target_source_modifications_allowed: false
+  cross_environment_installs_allowed: false
+  pushes_tags_releases_allowed: false
+  ubuntu_24_usage_allowed: false

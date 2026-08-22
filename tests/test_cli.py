@@ -4,6 +4,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from airad.cli import app
+from airad.project import MARKDOWN_REQUIREMENTS
 
 
 runner = CliRunner()
@@ -42,3 +43,42 @@ def test_cli_discover_and_promote(tmp_path: Path) -> None:
     ])
     assert result.exit_code == 0, result.output
     assert "DISC-001 -> BR-001 -> TEST-BR-001" in result.output
+
+
+def test_cli_gate_denial_has_ci_exit_code_and_reports(tmp_path: Path) -> None:
+    assert runner.invoke(app, ["init", "sample", "--parent", str(tmp_path)]).exit_code == 0
+    root = tmp_path / "sample"
+    result = runner.invoke(app, ["gate", "--path", str(root)])
+    assert result.exit_code == 1
+    assert "PRODUCTION GATE: DENY" in result.output
+    assert (root / "07_release/GATE_RESULT.json").is_file()
+
+
+def test_cli_complete_workflow_allows_release(tmp_path: Path) -> None:
+    assert runner.invoke(app, ["init", "sample", "--parent", str(tmp_path)]).exit_code == 0
+    root = tmp_path / "sample"
+    for relative, sections in MARKDOWN_REQUIREMENTS.items():
+        content = ["# Completed Artifact", ""]
+        for section in sections:
+            content.extend([f"## {section}", "Reviewed content.", ""])
+        (root / relative).write_text("\n".join(content))
+    commands = [
+        ["discover", "The behavior MUST be enforced", "--class", "behavior", "--severity", "critical", "--path", str(root)],
+        ["promote", "DISC-001", "--verification", "Assert the behavior", "--path", str(root)],
+        ["verify-requirement", "BR-001", "--path", str(root)],
+    ]
+    for command in commands:
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, result.output
+    (root / "06_evidence/tests.xml").write_text("<testsuite tests='1' failures='0'/>")
+    (root / "06_evidence/acceptance.md").write_text("Accepted.")
+    commands = [
+        ["record-tests", "--passed", "1", "--failed", "0", "--command", "pytest", "--source", "06_evidence/tests.xml", "--path", str(root)],
+        ["record-evidence", "TEST-BR-001", "--result", "PASS", "--source", "06_evidence/acceptance.md", "--human-acceptance", "--path", str(root)],
+        ["freeze-spec", "--path", str(root)],
+        ["gate", "--path", str(root)],
+    ]
+    for command in commands:
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, result.output
+    assert "PRODUCTION GATE: ALLOW" in result.output

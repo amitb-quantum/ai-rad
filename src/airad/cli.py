@@ -11,6 +11,8 @@ from rich.table import Table
 
 from .project import find_project, initialize_project, project_status, status_as_dict
 from .spec import SpecificationError, promote_discovery, record_discovery
+from .evidence import EvidenceError, record_acceptance_result, record_test_results, verify_requirement
+from .gate import GateError, evaluate_gate, freeze_spec
 
 
 app = typer.Typer(no_args_is_help=True, help="AI-native rapid application development controls.")
@@ -89,6 +91,95 @@ def promote_command(
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(2) from exc
     console.print(f"Promoted {discovery_id} -> {requirement['id']} -> {criterion['id']}")
+
+
+@app.command("verify-requirement")
+def verify_requirement_command(
+    requirement_id: str = typer.Argument(...),
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
+) -> None:
+    """Mark a requirement verified; evidence is still required by the gate."""
+    try:
+        root = find_project(path)
+        requirement = verify_requirement(root, requirement_id)
+    except (FileNotFoundError, EvidenceError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    console.print(f"Verified {requirement['id']}")
+
+
+@app.command("record-tests")
+def record_tests_command(
+    passed: int = typer.Option(..., min=0),
+    failed: int = typer.Option(..., min=0),
+    errors: int = typer.Option(0, min=0),
+    skipped: int = typer.Option(0, min=0),
+    command: str = typer.Option(..., help="Exact test command."),
+    source: str = typer.Option(..., help="Evidence artifact or CI run identifier."),
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
+) -> None:
+    """Record a test summary without executing arbitrary commands."""
+    try:
+        root = find_project(path)
+        result = record_test_results(root, passed, failed, errors, skipped, command, source)
+    except (FileNotFoundError, EvidenceError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    console.print(f"Recorded tests: {result['passed']} passed, {result['failed']} failed, {result['errors']} errors")
+
+
+@app.command("record-evidence")
+def record_evidence_command(
+    criterion_id: str = typer.Argument(...),
+    result: str = typer.Option(..., help="PASS or FAIL."),
+    source: str = typer.Option(..., help="Evidence artifact path or reference."),
+    human_acceptance: bool = typer.Option(False, "--human-acceptance"),
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
+) -> None:
+    """Attach a result to a known acceptance criterion."""
+    try:
+        root = find_project(path)
+        record = record_acceptance_result(root, criterion_id, result, source, human_acceptance)
+    except (FileNotFoundError, EvidenceError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    console.print(f"Recorded {record['result']} evidence for {record['criterion_id']}")
+
+
+@app.command("freeze-spec")
+def freeze_spec_command(
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
+) -> None:
+    """Hash and freeze the authoritative specification artifacts."""
+    try:
+        root = find_project(path)
+        freeze = freeze_spec(root)
+    except (FileNotFoundError, GateError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    console.print(f"Frozen {len(freeze['artifacts'])} artifacts with SHA-256")
+
+
+@app.command("gate")
+def gate_command(
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
+    output_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Evaluate the fail-closed production gate and write release reports."""
+    try:
+        root = find_project(path)
+        result = evaluate_gate(root)
+    except (FileNotFoundError, GateError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    if output_json:
+        console.print_json(json.dumps(result))
+    else:
+        for check in result["checks"]:
+            console.print(f"{'PASS' if check['passed'] else 'FAIL'}  {check['name']}: {check['detail']}")
+        console.print(f"\nPRODUCTION GATE: {result['decision']}")
+    if result["decision"] != "ALLOW":
+        raise typer.Exit(1)
 
 
 if __name__ == "__main__":

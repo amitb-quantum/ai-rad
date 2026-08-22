@@ -38,3 +38,16 @@ airad promote DISC-001 \
 
 This produces stable linked IDs (`DISC-001 -> BR-001 -> TEST-BR-001`) and retains the source artifact and promotion timestamp. See [docs/discovery-promotion.md](docs/discovery-promotion.md).
 
+Freeze and gate a completed specification:
+
+```bash
+airad verify-requirement BR-001
+airad record-tests --passed 42 --failed 0 --command "pytest" --source 06_evidence/pytest.xml
+airad record-evidence TEST-BR-001 --result PASS --source 06_evidence/TEST-BR-001.md
+airad freeze-spec
+airad gate
+```
+
+`airad gate` writes `07_release/GATE_RESULT.json` and `07_release/RELEASE_REPORT.md`. It exits with code 1 on `DENY`, making it suitable for CI. See [docs/release-gate.md](docs/release-gate.md).
+
+Evidence `--source` values are project-relative paths to existing files. AI-RAD rejects missing files and paths outside the project.

@@ -178,20 +178,22 @@ def project_status(root: Path) -> tuple[list[StatusItem], str]:
     items.append(StatusItem("Acceptance criteria", state, detail))
 
     evidence = _has_files(root / "06_evidence")
-    items.append(StatusItem("Evidence", "PARTIAL" if evidence else "INCOMPLETE", "evidence exists but has not passed the production gate" if evidence else "no evidence"))
-
-    gate_file = root / "07_release/GATE_RESULT.json"
+    evidence_item = StatusItem("Evidence", "PARTIAL" if evidence else "INCOMPLETE", "evidence exists but is not complete" if evidence else "no evidence")
     decision = "DENY"
-    if gate_file.is_file():
-        import json
-        try:
-            if json.loads(gate_file.read_text(encoding="utf-8")).get("decision") == "ALLOW":
-                decision = "ALLOW"
-        except (OSError, ValueError):
-            pass
+    try:
+        # A fresh, non-writing evaluation prevents stale ALLOW status after evidence or source changes.
+        from .gate import evaluate_gate
+        gate = evaluate_gate(root, write=False)
+        decision = gate["decision"]
+        checks = {check["name"]: check["passed"] for check in gate["checks"]}
+        if checks.get("evidence_completeness") and checks.get("test_results"):
+            evidence_item = StatusItem("Evidence", "PASS", "test and acceptance evidence are complete")
+    except Exception:
+        # Status is an assurance surface: unexpected evaluator failures deny rather than allow.
+        decision = "DENY"
+    items.append(evidence_item)
     return items, decision
 
 
 def status_as_dict(items: list[StatusItem], decision: str) -> dict:
     return {"artifacts": [asdict(item) for item in items], "production_gate": decision}
-

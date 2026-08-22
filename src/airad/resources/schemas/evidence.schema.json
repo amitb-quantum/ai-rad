@@ -6,9 +6,35 @@
   "required": ["schema_version", "acceptance_results", "test_results"],
   "properties": {
     "schema_version": {"const": "1.0"},
-    "acceptance_results": {"type": "array"},
-    "test_results": {"type": ["object", "null"]}
+    "acceptance_results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["criterion_id", "result", "source", "human_acceptance", "recorded_at"],
+        "properties": {
+          "criterion_id": {"type": "string", "pattern": "^TEST-[A-Z]+-[0-9]{3}$"},
+          "result": {"enum": ["PASS", "FAIL"]},
+          "source": {"type": "string", "minLength": 1},
+          "human_acceptance": {"type": "boolean"},
+          "recorded_at": {"type": "string", "format": "date-time"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "test_results": {
+      "type": ["object", "null"],
+      "required": ["passed", "failed", "errors", "skipped", "command", "source", "recorded_at"],
+      "properties": {
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "errors": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0},
+        "command": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "recorded_at": {"type": "string", "format": "date-time"}
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": false
 }
-

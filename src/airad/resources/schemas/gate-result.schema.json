@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-rad.local/schemas/gate-result.schema.json",
+  "title": "AI-RAD production gate result",
+  "type": "object",
+  "required": ["schema_version", "evaluated_at", "decision", "fail_closed", "git_commit", "spec_freeze_sha256", "checks"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "evaluated_at": {"type": "string", "format": "date-time"},
+    "decision": {"enum": ["ALLOW", "DENY"]},
+    "fail_closed": {"const": true},
+    "git_commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+    "spec_freeze_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "checks": {
+      "type": "array",
+      "minItems": 7,
+      "items": {
+        "type": "object",
+        "required": ["name", "passed", "detail"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "passed": {"type": "boolean"},
+          "detail": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

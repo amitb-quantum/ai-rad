@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-rad.local/schemas/spec-freeze.schema.json",
+  "title": "AI-RAD specification freeze",
+  "type": "object",
+  "required": ["schema_version", "algorithm", "frozen_at", "git_commit", "artifacts"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "algorithm": {"const": "SHA-256"},
+    "frozen_at": {"type": "string", "format": "date-time"},
+    "git_commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+    "artifacts": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "bytes"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^03_spec/"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "bytes": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
+

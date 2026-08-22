@@ -25,6 +25,19 @@ These invariants are decision rules, not coverage targets. Unless explicitly sta
 - **INV-015 — Atomic canonical writes:** A single controlled artifact update uses a same-directory temporary file, durable flush, and atomic replacement; an orphan temporary file is not authoritative.
 - **INV-016 — Recoverable interruption:** A partial canonical artifact denies; restoring a valid canonical artifact restores normal evaluation without hidden repair state.
 
+## Attached-project invariants
+
+- **ATT-INV-001 — Approved scope:** An attached project cannot produce `ALLOW` without an explicitly approved governed-source scope whose current content hash matches its approval hash.
+- **ATT-INV-002 — Attached source binding:** Evidence from governed source state A cannot authorize governed source state B or a different target commit.
+- **ATT-INV-003 — Scope-change invalidation:** Changing governed or excluded patterns invalidates approval and makes prior evidence stale until scope is reapproved and evidence is recaptured.
+- **ATT-INV-004 — Runtime uncertainty:** A missing or uninspectable target runtime is `UNABLE_TO_EVALUATE`, never `PASS`, and the overall gate is `DENY`.
+- **ATT-INV-005 — Stable identity:** Repeated attachment of the same Git origin does not create divergent identities; a new root for that identity requires explicit relocation.
+- **ATT-INV-006 — Evaluator binding:** Every attached freeze, evidence record, and adjudication carries AI-RAD executable-package and policy identity; an incompatible evaluator cannot silently reproduce an old `ALLOW`.
+- **ATT-INV-007 — Target non-mutation:** Attach, list, status, snapshot, scope approval, evidence import, and gate do not modify target source or Git metadata.
+- **ATT-INV-008 — Unknown state:** Malformed or otherwise unknown decision-critical attached state fails closed with a recorded `DENY` where adjudication remains possible.
+- **ATT-INV-009 — Tracked-file coverage:** Every tracked target path must be classified as governed or excluded, but not both; an unclassified tracked implementation file denies.
+- **ATT-INV-010 — External ownership boundary:** AI-RAD control metadata is external by default, and attachment does not imply ownership of the target repository, runtime, toolchain, or workflow.
+
 ## Deterministic semantics
 
 Decision-relevant semantics are:
@@ -57,3 +70,13 @@ Unknown fields do not gain permissive meaning. Schema-invalid extensions deny un
 - INV-014: `test_identical_evidence_and_freeze_operations_are_idempotent`
 - INV-015: `test_atomic_write_replaces_content_without_orphan_temp`
 - INV-016: `test_partial_canonical_state_denies_and_valid_restore_recovers`
+- ATT-INV-001: `test_draft_scope_denies_and_repeated_attach_is_idempotent`
+- ATT-INV-002: `test_source_change_after_evidence_denies`
+- ATT-INV-003: `test_scope_change_makes_prior_evidence_stale`
+- ATT-INV-004: `test_missing_target_environment_is_unable_and_denies`
+- ATT-INV-005: `test_draft_scope_denies_and_repeated_attach_is_idempotent`, `test_moved_repository_uses_stable_identity_and_requires_relocation`
+- ATT-INV-006: `test_evaluator_mismatch_never_reuses_allow`, `test_clean_attached_project_with_bound_evidence_allows`
+- ATT-INV-007: `test_attach_snapshot_and_gate_do_not_modify_target`
+- ATT-INV-008: `test_malformed_manifest_and_unavailable_root_fail_closed`
+- ATT-INV-009: `test_new_tracked_file_outside_scope_denies`
+- ATT-INV-010: `test_attach_snapshot_and_gate_do_not_modify_target`, plus the FlexKV target hash/status comparisons in `M4_FLEXKV_PILOT.md`

@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0",
+  "captured_at": "2026-08-22T22:51:03.870533+00:00",
+  "ai_rad_sha": "584f49ace18c05805cb460d606582b0964111a37",
+  "flexkv_scratch_sha": "68056872e0c9004a005e539b4fb24c6d597242d4",
+  "flexkv_scratch_clean_after": true,
+  "scenarios": [
+    {
+      "name": "clean source and valid test evidence",
+      "expected": "ALLOW",
+      "actual": "ALLOW",
+      "passed": true,
+      "blocking_checks": []
+    },
+    {
+      "name": "source changed after testing",
+      "control_before": "ALLOW",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "target_git_cleanliness=FAIL",
+        "test_evidence=FAIL",
+        "evaluated_source_binding=FAIL",
+        "acceptance_evidence=FAIL"
+      ]
+    },
+    {
+      "name": "evidence changed after capture",
+      "control_before": "ALLOW",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "test_evidence=FAIL"
+      ]
+    },
+    {
+      "name": "target Git tree dirty",
+      "control_before": "ALLOW",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "target_git_cleanliness=FAIL"
+      ]
+    },
+    {
+      "name": "evaluator mismatch",
+      "control_before": "ALLOW",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "evaluator_binding=FAIL",
+        "specification_freeze=FAIL"
+      ]
+    },
+    {
+      "name": "governed scope changed",
+      "control_before": "ALLOW",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "approved_governed_scope=FAIL"
+      ]
+    },
+    {
+      "name": "ungoverned tracked implementation file",
+      "control_before": "ALLOW",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "tracked_scope_coverage=FAIL",
+        "test_evidence=FAIL",
+        "evaluated_source_binding=FAIL",
+        "acceptance_evidence=FAIL"
+      ]
+    },
+    {
+      "name": "missing target environment",
+      "control_before": "ALLOW",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "target_runtime=UNABLE_TO_EVALUATE",
+        "test_evidence=FAIL",
+        "acceptance_evidence=FAIL"
+      ],
+      "unable_to_evaluate_observed": true
+    },
+    {
+      "name": "repeated attachment",
+      "expected": "IDEMPOTENT",
+      "actual": "IDEMPOTENT",
+      "passed": true,
+      "blocking_checks": []
+    },
+    {
+      "name": "repository moved or path changed",
+      "expected": "STABLE_ID_WITH_EXPLICIT_RELOCATION",
+      "actual": "STABLE_ID_WITH_EXPLICIT_RELOCATION",
+      "passed": true,
+      "blocking_checks": []
+    }
+  ],
+  "false_allow_count": 0,
+  "false_deny_count": 0,
+  "semantic_mismatch_count": 0
+}

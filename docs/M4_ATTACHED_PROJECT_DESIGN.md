@@ -22,7 +22,7 @@ The default external state root is `~/.local/state/airad/attached`. Tests and is
 
 ## Identity and relocation
 
-For a Git repository with an `origin`, the identity seed is the normalized origin URL. Otherwise it is the repository's resolved path. The ID combines a normalized project slug and the first twelve hexadecimal characters of a SHA-256 digest of that seed. Reattaching the same root is idempotent. A matching stable identity at another root requires an explicit relocation operation; this prevents both duplicate identities and silent target substitution.
+For a Git repository with an `origin`, the identity seed and project slug come from the normalized origin URL. Otherwise the seed is the repository's resolved path and the display name supplies the slug. The ID combines that slug and the first twelve hexadecimal characters of a SHA-256 digest of the typed seed. Reattaching the same root is idempotent even if a different display name is supplied. A matching stable identity at another root requires `--relocate`; this prevents both duplicate identities and silent target substitution.
 
 ## Scope model
 
@@ -43,7 +43,7 @@ An attached decision binds:
 - AI-RAD version, deterministic package-content digest, development Git SHA when available, schema version, and policy version;
 - availability of the declared target runtime and the clean-tree policy.
 
-Evaluator identity is captured at attach and repeated in evidence, freezes, and gate results. A mismatch fails closed until the project is explicitly rebound and new evidence is captured.
+Evaluator identity is captured at attach and repeated in evidence, freezes, and gate results. Compatibility requires the AI-RAD version, executable package-content digest, attached schema version, and policy version to match. The development Git SHA is also recorded for traceability, but it is informational: a documentation-only AI-RAD commit does not invalidate an identical executable package. A compatibility mismatch fails closed until the project is explicitly rebound and new evidence is captured.
 
 ## Baseline requirements
 
@@ -56,3 +56,25 @@ M4 does not introduce a general task runner. The target environment executes ind
 ## Fail-closed statuses
 
 Checks use `PASS`, `FAIL`, or `UNABLE_TO_EVALUATE`. The overall decision is `ALLOW` only when every check is `PASS`; both other statuses produce `DENY`. A missing target conda environment is explicitly `UNABLE_TO_EVALUATE`, never a test pass.
+
+## Concise workflow
+
+```bash
+airad attach /home/manager/flex_kv --conda-env flexkv
+airad attached
+airad status flex_kv
+airad approve-scope flex_kv
+airad baseline-requirement flex_kv "..." \
+  --class reliability --severity critical --verification "..."
+airad verify-requirement BR-001 --project flex_kv
+airad freeze-spec --project flex_kv
+
+# Executed independently in the target environment; result is external.
+conda run -n flexkv pytest ... --junitxml=<external-state>/pytest.xml
+
+airad import-junit <external-state>/pytest.xml --command "..." --project flex_kv
+airad record-evidence TEST-BR-001 --result PASS --source <evidence> --project flex_kv
+airad gate flex_kv
+```
+
+`attach`, `status`, `snapshot`, and `gate` only inspect the target. Controlled writes go to the external state tree. `bind-evaluator` and `--relocate` are explicit administrative transitions; neither silently reauthorizes old evidence.

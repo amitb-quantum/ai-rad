@@ -71,9 +71,9 @@ python -m pip install .
 airad --help
 ```
 
-This ordinary generated-project workflow does not require conda. Conda is
-required only for attached-project execution attestation in 0.1.0. The supported
-release-candidate platform is Ubuntu 26.04 LTS with Python 3.12.
+The native AI-RAD project workflow does not require conda. Conda is required
+only for attached-project execution attestation in 0.1.0. The primary validated
+development platform for 0.1.0 is Ubuntu 26.04 LTS with Python 3.12.
 
 For development and the runnable example:
 
@@ -144,11 +144,11 @@ becomes release authority.
 
 Conventional CI/CD is essential and usually answers questions such as: did the
 project build, did the configured tests pass, and can it be packaged or deployed?
-AI-RAD complements that pipeline by asking whether those results are bound to the
-declared intent, requirements, frozen specification, current governed source,
-execution environment, test artifacts, external evidence, evaluator identity,
-and repository policy. AI-RAD can run inside CI, but it is not a build system,
-deployment system, or replacement for CI/CD.
+AI-RAD starts where a passing test result usually ends. It asks whether those
+results are bound to the declared intent, requirements, frozen specification,
+current governed source, execution environment, test artifacts, external
+evidence, evaluator identity, and repository policy. AI-RAD can run inside CI,
+but it is not a build system, deployment system, or replacement for CI/CD.
 
 ## Attached repositories
 
@@ -185,10 +185,13 @@ scenarios, not formal proof that no undiscovered bypass exists.
 
 ## Project status
 
-This repository is preparing an untagged 0.1.0 public release candidate. No
-GitHub repository, package publication, release, or version tag is implied by
-the files in this checkout. Read [CHANGELOG.md](CHANGELOG.md) and the
-[M7 adjudication](docs/M7_PUBLIC_RELEASE_CANDIDATE.md) for the exact state.
+AI-RAD is at the 0.1.0 release-candidate stage. The current implementation has
+been dogfooded against two heterogeneous existing repositories and an adversarial
+approval-workflow pilot. See [CHANGELOG.md](CHANGELOG.md) and the
+[M7 release-candidate adjudication](docs/M7_PUBLIC_RELEASE_CANDIDATE.md) for the
+validated scope, evidence, and known limitations.
+
+AI-RAD is not currently published to PyPI.
 
 ## Contributing and security
 

@@ -1,0 +1,52 @@
+milestone: M6
+phase: frozen_baseline
+captured_at: 2026-08-22
+platform:
+  distribution: Ubuntu-26.04
+  pretty_name: Ubuntu 26.04 LTS
+  version_id: "26.04"
+ai_rad:
+  repository: /home/manager/ai-rad
+  git_sha: 4d6b08eb2afa1ef4d141e5cb6bdd2b853c0862ca
+  git_status: clean
+  environment: ai-rad
+  python: 3.12.14
+verification:
+  pytest:
+    passed: 59
+    failed: 0
+    warnings_as_errors: passed
+    duration_seconds: 162.11
+    coverage_percent: 84.63
+  bytecode: passed
+  wheel:
+    filename: ai_rad-0.1.0-py3-none-any.whl
+    sha256: 0788f54054d40ca72b4fb94e9c47e79c16767ac80e00889a544f2f6d1754e7df
+    files: 28
+    inspection: passed
+flexkv_reproduction:
+  real_repository: /home/manager/flex_kv
+  scratch_repository: /home/manager/flex_kv-airad-pilot
+  git_sha: 68056872e0c9004a005e539b4fb24c6d597242d4
+  real_gate:
+    decision: ALLOW
+    checks_passed: 16
+    checks_failed: 0
+  scratch_gate:
+    decision: ALLOW
+    checks_passed: 16
+    checks_failed: 0
+  tracked_diff: empty
+  index_diff: empty
+  reviewed_untracked_paths:
+    - GEMINI.md
+    - README.md:Zone.Identifier
+    - gemini_assistant.py
+    - scripts/review_scheduler.py
+constraints:
+  ubuntu_24_used: false
+  target_environment_installs: 0
+  target_source_modifications: 0
+  pushed: false
+  tagged: false
+  released: false

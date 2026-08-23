@@ -1,0 +1,99 @@
+milestone: M6
+title: Heterogeneous Repository Pilot and Runner Portability
+adjudication: PASS_WITH_LIMITATIONS
+platform:
+  distribution: Ubuntu-26.04
+  pretty_name: Ubuntu 26.04 LTS
+  version_id: "26.04"
+  ai_rad_environment: ai-rad
+  ai_rad_python: 3.12.14
+source:
+  m5_final_sha: 4d6b08eb2afa1ef4d141e5cb6bdd2b853c0862ca
+  m6_baseline_commit: 13df0ad
+  pilot_commit: 7524c94
+  documented_tested_commit: 4a4b7f9d4b23fb5ce25b51c503bb9b3ca4aa0184
+verification:
+  pytest:
+    command: /home/manager/miniforge3/envs/ai-rad/bin/python -m pytest -W error --cov=airad --cov-report=term-missing --cov-fail-under=80
+    passed: 59
+    failed: 0
+    duration_seconds: 159.66
+    coverage_percent: 84.63
+    warnings_as_errors: passed
+  bytecode: passed
+  wheel:
+    filename: ai_rad-0.1.0-py3-none-any.whl
+    sha256: 99a0c9cc2ddf94fda0aedf69b74b28cd277c479bb84f253b2f7c73d33cebbe4a
+    files: 28
+    schemas: 7
+    templates: 7
+    inspection: passed
+target_selection:
+  selected: /home/manager/tnbench
+  rejected_preferred_candidate: /home/manager/falcon
+  falcon_reason: Material design/evidence state and a 6.3 GB local conda tree are untracked; a clone contains only six tracked files and cannot represent the native assurance corpus honestly.
+tnbench:
+  project_id: tnbench-58ff3a1d9f21
+  target_commit: 473fad49ee5604c8da61087a3ee85c6d4d094318
+  upstream_submodule_commit: 29bf4d07fa3a16c8d280e717780633299da84c27
+  target_environment: tn
+  target_python: 3.12.13
+  environment_packages: 60
+  environment_attestation_sha256: a8236c3df45bbc3be14b0118c11422a4d38e0af00bcb8539dd8bcd2071ff238d
+  approved_scope_sha256: ee8d8e1d9f02d028ca50ae4824a020848b4017d1b7f0c9695496cb0080c999f3
+  governed_snapshot_sha256: 352e15694bb62309c0499808434c1eb180334c391db89d261434887b7ddbd403
+  governed_paths: 16
+  requirements: 3
+  real_receipt_sha256: 40f44fd4fef3013be38c32b60b08a81f2232af3db20bd100dd1fc57895b9bd8e
+  scratch_receipt_sha256: dffa427a736c591e84f35860d3787ca9a0a25246ed3883c536c45f36188296c5
+  native_validation:
+    passed: 4
+    failed: 0
+    qpu_calls: 0
+    cloud_or_paid_calls: 0
+    expensive_gpu_workloads: 0
+  real_gate:
+    decision: ALLOW
+    checks_passed: 16
+    checks_failed: 0
+  scratch_gate:
+    decision: ALLOW
+    checks_passed: 16
+    checks_failed: 0
+  adversarial_matrix:
+    scenarios: 12
+    false_allow: 0
+    false_deny: 0
+    semantic_mismatch: 0
+    scratch_clean_after: true
+    real_target_unchanged: true
+flexkv_regression:
+  target_commit: 68056872e0c9004a005e539b4fb24c6d597242d4
+  real_gate:
+    decision: ALLOW
+    checks_passed: 16
+  scratch_gate:
+    decision: ALLOW
+    checks_passed: 16
+non_mutation:
+  tnbench_real_tracked_diff: empty
+  tnbench_real_index_diff: empty
+  tnbench_real_submodule_status: clean
+  tnbench_scratch_status: clean
+  flexkv_real_tracked_diff: empty
+  flexkv_real_index_diff: empty
+  falcon_tracked_diff: empty
+constraints:
+  ubuntu_24_used: false
+  target_environment_installs: 0
+  qpu_execution: false
+  cloud_execution: false
+  pushed: false
+  tagged: false
+  released: false
+limitations:
+  - JUnit remains the only gate-eligible result representation and tnbench uses a narrow adapter.
+  - Conda remains the only implemented runtime resolver.
+  - External receipt signing and admission are designed, not implemented.
+  - Falcon requires a stable committed repository boundary before attachment.
+recommended_m7: PUBLIC RELEASE CANDIDATE PREPARATION

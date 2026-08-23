@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "captured_at": "2026-08-23T03:00:08.630040+00:00",
+  "captured_at": "2026-08-23T03:08:33.533328+00:00",
   "selected_project": "tnbench",
   "project_id": "tnbench-58ff3a1d9f21",
-  "ai_rad_sha": "13df0add58fc1f3026b8bbacd5507a8e327da1d6",
+  "ai_rad_sha": "4a4b7f9d4b23fb5ce25b51c503bb9b3ca4aa0184",
   "target_sha": "473fad49ee5604c8da61087a3ee85c6d4d094318",
   "upstream_submodule_sha": "29bf4d07fa3a16c8d280e717780633299da84c27",
   "environment_attestation_sha256": "a8236c3df45bbc3be14b0118c11422a4d38e0af00bcb8539dd8bcd2071ff238d",

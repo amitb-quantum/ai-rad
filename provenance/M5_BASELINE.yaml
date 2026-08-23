@@ -1,0 +1,55 @@
+schema_version: "1.0"
+milestone: M5-A
+captured_at: "2026-08-23T01:44:12+00:00"
+environment:
+  wsl_distribution: Ubuntu-26.04
+  os: Ubuntu 26.04 LTS
+  version_id: "26.04"
+  conda_environment: ai-rad
+  python: "3.12.14"
+  python_executable: /home/manager/miniforge3/envs/ai-rad/bin/python3.12
+  ubuntu_24_used_or_modified: false
+ai_rad:
+  repository: /home/manager/ai-rad
+  branch: main
+  git_sha: e75487e2488de3a2687fa36ba4dc3daf394e6355
+  clean: true
+  validation:
+    command: pytest -W error --cov=airad --cov-report=term -q
+    tests_passed: 48
+    tests_failed: 0
+    coverage_percent: 86
+    bytecode_compilation: PASS
+    wheel:
+      result: PASS
+      filename: ai_rad-0.1.0-py3-none-any.whl
+      sha256: c4192800f8952fad58110aca542c83d45996e7963157942c9c7db5fbcb6ce919
+      attached_module_present: true
+      cli_module_present: true
+      packaged_schemas: 7
+m4_reproduction:
+  real_flexkv_gate: DENY
+  real_flexkv_sole_failed_check: target_git_cleanliness
+  scratch_flexkv_gate: ALLOW
+  scratch_nonpass_checks: 0
+flexkv:
+  repository: /home/manager/flex_kv
+  branch: main
+  git_sha: 68056872e0c9004a005e539b4fb24c6d597242d4
+  tracked_worktree_diff_empty: true
+  index_diff_empty: true
+  preexisting_untracked:
+    - GEMINI.md
+    - README.md:Zone.Identifier
+    - gemini_assistant.py
+    - scripts/review_scheduler.py
+  attach_or_gate_target_source_modifications: 0
+scratch:
+  repository: /home/manager/flex_kv-airad-pilot
+  git_sha: 68056872e0c9004a005e539b4fb24c6d597242d4
+  clean: true
+constraints:
+  cross_environment_installs: 0
+  remote_pushes: 0
+  tags: 0
+  releases: 0

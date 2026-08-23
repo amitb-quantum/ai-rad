@@ -4,6 +4,21 @@ All notable changes to AI-RAD are documented here. The format follows Keep a
 Changelog principles, and the project intends to use Semantic Versioning after
 the first public tag.
 
+## [0.1.1] - Unreleased
+
+### Added
+
+- deterministic `bind-release-artifact` capture under generated-project release
+  assurance state, binding artifact bytes to governed source, specification
+  freeze, and evidence state.
+
+### Security
+
+- the `release_artifact_binding` gate check fails closed on missing, changed, or
+  malformed release artifacts and on source, specification, or evidence drift;
+- this continuity binding does not provide signed-runner, adversarial-execution,
+  or proof-that-tests-ran-against-the-artifact guarantees.
+
 ## [0.1.0] - Unreleased release candidate
 
 ### Added

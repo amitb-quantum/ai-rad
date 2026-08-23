@@ -189,6 +189,9 @@ def main() -> int:
          "--source", "06_evidence/TEST-BR-001.md"],
         project,
     )
+    artifact = "dist/approval-demo.txt"
+    write(project / artifact, "Approval demo release candidate.\n")
+    run([airad, "bind-release-artifact", artifact], project)
     initial = run([airad, "gate"], project)
     if "PRODUCTION GATE: ALLOW" not in initial.stdout:
         raise RuntimeError("initial gate did not report ALLOW")
@@ -209,6 +212,8 @@ def main() -> int:
          "--source", "06_evidence/TEST-BR-001.md"],
         project,
     )
+    write(project / artifact, "Approval demo release candidate after governed source update.\n")
+    run([airad, "bind-release-artifact", artifact], project)
     remediated = run([airad, "gate"], project)
     if "PRODUCTION GATE: ALLOW" not in remediated.stdout:
         raise RuntimeError("remediated gate did not report ALLOW")

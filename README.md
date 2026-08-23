@@ -5,7 +5,7 @@
 > **The code may be vibe-coded. The release is not.**
 
 [![CI](https://github.com/amitb-quantum/ai-rad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/amitb-quantum/ai-rad/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v0.1.0-green)](https://github.com/amitb-quantum/ai-rad/tree/v0.1.0)
+[![Version](https://img.shields.io/badge/version-v0.1.1-green)](https://github.com/amitb-quantum/ai-rad)
 [![Python](https://img.shields.io/badge/Python-3.12-blue)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
 [![Release Gate](https://img.shields.io/badge/Release%20Gate-Fail--Closed-critical)](docs/ASSURANCE_INVARIANTS.md)
@@ -262,8 +262,11 @@ airad import-junit 06_evidence/pytest.xml \
 airad record-evidence TEST-BR-001 --result PASS \
   --source 06_evidence/TEST-BR-001.md
 
+airad bind-release-artifact dist/example.whl
 airad gate
 ```
+
+AI can generate the change. Evidence must authorize the release; `airad bind-release-artifact` binds the exact candidate bytes to the governed source, specification freeze, and evidence state before `airad gate`.
 
 `airad gate` writes `07_release/GATE_RESULT.json` and `07_release/RELEASE_REPORT.md`. It exits `0` only for `ALLOW`, `1` for `DENY`, and `2` for usage or evaluation errors. The gate never executes the command recorded with imported JUnit evidence.
 

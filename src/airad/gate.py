@@ -19,7 +19,9 @@ from .storage import atomic_write_text
 
 
 FREEZE_VERSION = "1.0"
-GATE_VERSION = "1.1"
+GATE_VERSION = "1.2"
+RELEASE_ARTIFACT_BINDING_VERSION = "1.0"
+RELEASE_ARTIFACT_BINDING_PATH = "07_release/RELEASE_ARTIFACT_BINDING.json"
 BASE_SPEC_PATHS = (
     "03_spec/PRODUCT_SPEC.md",
     "03_spec/SECURITY_SPEC.md",
@@ -114,6 +116,91 @@ def freeze_spec(root: Path) -> dict[str, Any]:
     errors = _validation_errors(value, "spec-freeze.schema.json")
     if errors:
         raise GateError(errors[0])
+    atomic_write_text(target, json.dumps(value, indent=2) + "\n")
+    return value
+
+
+def _sha256_value(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(character in "0123456789abcdef" for character in value)
+
+
+def _release_artifact_binding_error(value: Any) -> str | None:
+    if not isinstance(value, dict):
+        return "record is not a JSON object"
+    required = {
+        "schema_version", "algorithm", "recorded_at", "artifact",
+        "source_snapshot", "spec_freeze_sha256", "evidence_state_sha256",
+    }
+    if set(value) != required:
+        return "record fields are incomplete or unexpected"
+    if value.get("schema_version") != RELEASE_ARTIFACT_BINDING_VERSION:
+        return "unsupported schema version"
+    if value.get("algorithm") != "SHA-256":
+        return "unsupported digest algorithm"
+    if not isinstance(value.get("recorded_at"), str) or not value["recorded_at"].strip():
+        return "recorded_at is missing"
+
+    artifact = value.get("artifact")
+    if not isinstance(artifact, dict) or set(artifact) != {"path", "sha256", "bytes"}:
+        return "artifact identity is malformed"
+    if not isinstance(artifact.get("path"), str) or not artifact["path"].strip():
+        return "artifact path is missing"
+    if not _sha256_value(artifact.get("sha256")):
+        return "artifact SHA-256 is malformed"
+    if isinstance(artifact.get("bytes"), bool) or not isinstance(artifact.get("bytes"), int) or artifact["bytes"] < 0:
+        return "artifact byte size is malformed"
+
+    snapshot = value.get("source_snapshot")
+    if not isinstance(snapshot, dict) or set(snapshot) != {"algorithm", "sha256", "files"}:
+        return "governed source snapshot is malformed"
+    if snapshot.get("algorithm") != "SHA-256" or not _sha256_value(snapshot.get("sha256")):
+        return "governed source snapshot digest is malformed"
+    if not isinstance(snapshot.get("files"), list):
+        return "governed source snapshot files are malformed"
+    if not _sha256_value(value.get("spec_freeze_sha256")):
+        return "specification-freeze SHA-256 is malformed"
+    if not _sha256_value(value.get("evidence_state_sha256")):
+        return "evidence-state SHA-256 is malformed"
+    return None
+
+
+def bind_release_artifact(root: Path, artifact: str) -> dict[str, Any]:
+    """Bind a release artifact to the governed source, specification, and evidence state."""
+    try:
+        identity = bind_source(root, artifact)
+    except EvidenceError as exc:
+        raise GateError(str(exc).replace("evidence source", "release artifact")) from exc
+
+    freeze_path = root / "03_spec/SPEC_FREEZE.json"
+    evidence_path = root / "06_evidence/EVIDENCE.json"
+    if not freeze_path.is_file():
+        raise GateError("specification must be frozen before binding a release artifact")
+    if not evidence_path.is_file():
+        raise GateError("evidence state must exist before binding a release artifact")
+
+    stable = {
+        "schema_version": RELEASE_ARTIFACT_BINDING_VERSION,
+        "algorithm": "SHA-256",
+        "artifact": {
+            "path": identity["source"],
+            "sha256": identity["source_sha256"],
+            "bytes": identity["source_bytes"],
+        },
+        "source_snapshot": snapshot_sources(root),
+        "spec_freeze_sha256": sha256_file(freeze_path),
+        "evidence_state_sha256": sha256_file(evidence_path),
+    }
+    target = root / RELEASE_ARTIFACT_BINDING_PATH
+    existing = _read_json(target)
+    if isinstance(existing, dict) and _release_artifact_binding_error(existing) is None:
+        existing_stable = {key: existing[key] for key in stable}
+        if existing_stable == stable:
+            return existing
+
+    value = {**stable, "recorded_at": _now()}
+    error = _release_artifact_binding_error(value)
+    if error:
+        raise GateError(f"cannot bind release artifact: {error}")
     atomic_write_text(target, json.dumps(value, indent=2) + "\n")
     return value
 
@@ -257,6 +344,43 @@ def _source_snapshot_check(root: Path, evidence: Any) -> GateCheck:
     )
 
 
+def _release_artifact_check(root: Path) -> GateCheck:
+    target = root / RELEASE_ARTIFACT_BINDING_PATH
+    if not target.is_file():
+        return GateCheck("release_artifact_binding", False, "release artifact binding is missing")
+    binding = _read_json(target)
+    error = _release_artifact_binding_error(binding)
+    if error:
+        return GateCheck("release_artifact_binding", False, f"release artifact binding is malformed: {error}")
+
+    artifact = binding["artifact"]
+    try:
+        current = bind_source(root, artifact["path"])
+    except EvidenceError as exc:
+        return GateCheck("release_artifact_binding", False, str(exc).replace("evidence source", "release artifact"))
+    if current["source_sha256"] != artifact["sha256"] or current["source_bytes"] != artifact["bytes"]:
+        return GateCheck("release_artifact_binding", False, f"release artifact bytes changed after binding: {artifact['path']}")
+    if snapshot_sources(root) != binding["source_snapshot"]:
+        return GateCheck("release_artifact_binding", False, "governed source changed after release artifact binding")
+
+    freeze_path = root / "03_spec/SPEC_FREEZE.json"
+    if not freeze_path.is_file():
+        return GateCheck("release_artifact_binding", False, "specification freeze bound to release artifact is missing")
+    if sha256_file(freeze_path) != binding["spec_freeze_sha256"]:
+        return GateCheck("release_artifact_binding", False, "specification freeze differs from release artifact binding")
+
+    evidence_path = root / "06_evidence/EVIDENCE.json"
+    if not evidence_path.is_file():
+        return GateCheck("release_artifact_binding", False, "evidence state bound to release artifact is missing")
+    if sha256_file(evidence_path) != binding["evidence_state_sha256"]:
+        return GateCheck("release_artifact_binding", False, "decision-critical evidence differs from release artifact binding")
+    return GateCheck(
+        "release_artifact_binding",
+        True,
+        f"bound artifact {artifact['path']} SHA-256 {artifact['sha256']}",
+    )
+
+
 def _critical_check(requirements: Any) -> GateCheck:
     records = requirements.get("requirements", []) if isinstance(requirements, dict) else []
     if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
@@ -328,6 +452,7 @@ def evaluate_gate(root: Path, write: bool = True) -> dict[str, Any]:
         _acceptance_check(acceptance, requirements),
         _test_check(root, evidence),
         _source_snapshot_check(root, evidence),
+        _release_artifact_check(root),
         _critical_check(requirements),
         _evidence_check(root, acceptance, evidence),
         _drift_check(root, freeze),

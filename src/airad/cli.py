@@ -34,7 +34,7 @@ from .evidence import (
     record_test_results,
     verify_requirement,
 )
-from .gate import GateError, evaluate_gate, freeze_spec
+from .gate import GateError, bind_release_artifact, evaluate_gate, freeze_spec
 from .execution import (
     ExecutionAttestationError,
     attest_environment,
@@ -280,6 +280,22 @@ def gate_command(
         console.print(f"\nPRODUCTION GATE: {result['decision']}")
     if result["decision"] != "ALLOW":
         raise typer.Exit(1)
+
+
+@app.command("bind-release-artifact")
+def bind_release_artifact_command(
+    artifact: str = typer.Argument(..., help="Project-relative release artifact path."),
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
+) -> None:
+    """Bind a release artifact to the current governed source, specification, and evidence."""
+    try:
+        root = find_project(path)
+        binding = bind_release_artifact(root, artifact)
+    except (FileNotFoundError, GateError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    identity = binding["artifact"]
+    console.print(f"Bound release artifact {identity['path']} SHA-256 {identity['sha256']}")
 
 
 @app.command("attach")

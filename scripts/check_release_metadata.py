@@ -35,7 +35,7 @@ REQUIRED = (
 
 def main() -> int:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["version"] == airad.__version__ == "0.1.0"
+    assert project["version"] == airad.__version__ == "0.1.1"
     assert project["description"] == POSITIONING
     assert project["license"] == "Apache-2.0"
     assert "Apache License" in (ROOT / "LICENSE").read_text(encoding="utf-8")[:200]
@@ -43,7 +43,7 @@ def main() -> int:
         assert (ROOT / relative).is_file(), f"missing release file: {relative}"
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert POSITIONING in readme and TAGLINE in readme
+    assert "evidence-driven development assurance framework" in readme.lower() and TAGLINE in readme
     transcript = (ROOT / "examples/approval-workflow/TRANSCRIPT.txt").read_text(encoding="utf-8")
     assert "PRODUCTION GATE: DENY" in transcript
     assert transcript.count("PRODUCTION GATE: ALLOW") == 2

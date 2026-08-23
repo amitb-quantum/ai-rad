@@ -1,7 +1,8 @@
+import json
 from pathlib import Path
 
 from airad.evidence import import_junit_results, record_acceptance_result, record_test_results, verify_requirement
-from airad.gate import evaluate_gate, freeze_spec
+from airad.gate import bind_release_artifact, evaluate_gate, freeze_spec
 from airad.project import MARKDOWN_REQUIREMENTS, initialize_project, project_status
 from airad.spec import promote_discovery, record_discovery
 
@@ -31,6 +32,9 @@ def _add_passing_evidence(root: Path) -> None:
     (root / "06_evidence/TEST-BR-001.md").write_text("Observed expected behavior.")
     import_junit_results(root, "06_evidence/pytest.xml", "pytest")
     record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md", True)
+    (root / "dist").mkdir()
+    (root / "dist/demo.whl").write_bytes(b"deterministic release artifact\n")
+    bind_release_artifact(root, "dist/demo.whl")
 
 
 def test_gate_denies_new_project_and_writes_both_reports(tmp_path: Path) -> None:
@@ -51,6 +55,9 @@ def test_complete_frozen_project_is_allowed(tmp_path: Path) -> None:
     assert all(len(item["sha256"]) == 64 for item in freeze["artifacts"])
     result = evaluate_gate(root)
     assert result["decision"] == "ALLOW", result
+    binding = next(item for item in result["checks"] if item["name"] == "release_artifact_binding")
+    assert binding["passed"] is True
+    assert "dist/demo.whl SHA-256" in binding["detail"]
     _, status_decision = project_status(root)
     assert status_decision == "ALLOW"
 
@@ -147,6 +154,7 @@ def test_governed_source_change_after_capture_denies(tmp_path: Path) -> None:
     result = evaluate_gate(root)
     assert result["decision"] == "DENY"
     assert next(item for item in result["checks"] if item["name"] == "evaluated_source_binding")["passed"] is False
+    assert next(item for item in result["checks"] if item["name"] == "release_artifact_binding")["passed"] is False
 
 
 def test_refreezing_changed_spec_does_not_reuse_old_evidence(tmp_path: Path) -> None:
@@ -161,6 +169,7 @@ def test_refreezing_changed_spec_does_not_reuse_old_evidence(tmp_path: Path) -> 
     assert "different specification freeze" in next(
         item for item in result["checks"] if item["name"] == "test_results"
     )["detail"]
+    assert next(item for item in result["checks"] if item["name"] == "release_artifact_binding")["passed"] is False
 
 
 def test_identical_evidence_and_freeze_operations_are_idempotent(tmp_path: Path) -> None:
@@ -175,6 +184,64 @@ def test_identical_evidence_and_freeze_operations_are_idempotent(tmp_path: Path)
     second_freeze = freeze_spec(root)
     assert second_freeze == first_freeze
     assert (root / "03_spec/SPEC_FREEZE.json").read_bytes() == freeze_bytes
+
+
+def test_repeated_release_artifact_binding_is_idempotent(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    binding_path = root / "07_release/RELEASE_ARTIFACT_BINDING.json"
+    first = bind_release_artifact(root, "dist/demo.whl")
+    before = binding_path.read_bytes()
+    second = bind_release_artifact(root, "dist/demo.whl")
+    assert second == first
+    assert binding_path.read_bytes() == before
+
+
+def test_changed_release_artifact_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    (root / "dist/demo.whl").write_bytes(b"changed release artifact\n")
+    result = evaluate_gate(root, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "release_artifact_binding")
+    assert result["decision"] == "DENY"
+    assert check["passed"] is False
+    assert "bytes changed" in check["detail"]
+
+
+def test_deleted_release_artifact_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    (root / "dist/demo.whl").unlink()
+    result = evaluate_gate(root, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "release_artifact_binding")
+    assert result["decision"] == "DENY"
+    assert check["passed"] is False
+    assert "not an existing file" in check["detail"]
+
+
+def test_changed_evidence_state_after_release_binding_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    evidence_path = root / "06_evidence/EVIDENCE.json"
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    evidence["acceptance_results"][0]["human_acceptance"] = False
+    evidence_path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    result = evaluate_gate(root, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "release_artifact_binding")
+    assert result["decision"] == "DENY"
+    assert check["passed"] is False
+    assert "decision-critical evidence differs" in check["detail"]
+
+
+def test_malformed_release_artifact_binding_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    (root / "07_release/RELEASE_ARTIFACT_BINDING.json").write_text("{\"schema_version\": \"1.0\"}\n")
+    result = evaluate_gate(root, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "release_artifact_binding")
+    assert result["decision"] == "DENY"
+    assert check["passed"] is False
+    assert "malformed" in check["detail"]
 
 
 def test_repeated_gate_is_semantically_deterministic_and_explainable(tmp_path: Path) -> None:

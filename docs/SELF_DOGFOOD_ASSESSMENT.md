@@ -6,7 +6,7 @@ This assessment is shadow mode only. The authoritative `/home/manager/ai-rad` re
 
 ## What works
 
-- The project's intent and value can be expressed from the README, methodology, M3 baseline, dogfood observations, and control-plane invariants.
+- The project's intent and value can be expressed from the README, methodology, M3 baseline, dogfood observations, and development assurance invariants.
 - Stable requirements can be derived from invariant IDs, while pytest tests provide executable acceptance evidence.
 - The wheel hash, packaged-resource listing, Git commits, external pilot results, and environment provenance are concise machine-readable evidence.
 - M3's commit sequence demonstrates the intended progression: baseline, observations, evidence-driven fixes, rerun, and adjudication.
@@ -45,4 +45,3 @@ Shadow self-dogfooding increased assurance in M3 because it forced explicit base
 ## Conclusion
 
 AI-RAD can represent its own intent, requirements, tests, evidence, Git state, and release criteria in shadow mode. It should not yet be its own sole release authority.
-

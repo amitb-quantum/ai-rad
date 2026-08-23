@@ -359,6 +359,7 @@ def test_execution_receipt_records_exact_machine_context(tmp_path: Path) -> None
     assert receipt["produced_artifacts"][0]["kind"] == "junit"
     assert receipt["produced_artifacts"][0]["produced_during_execution"] is True
     assert receipt["receipt_sha256"]
+    assert receipt["execution_inputs_sha256"]
     assert receipt["execution_context_sha256"]
 
 
@@ -494,7 +495,7 @@ def test_repeated_receipt_capture_has_stable_context_identity(tmp_path: Path) ->
     junit = control / "evidence/pytest.xml"
     second = capture_execution(project, first["command"], [("junit", junit)], state)
     assert second["receipt_sha256"] != first["receipt_sha256"]
-    assert second["execution_context_sha256"] == first["execution_context_sha256"]
+    assert second["execution_inputs_sha256"] == first["execution_inputs_sha256"]
     assert second["started_at"] != first["started_at"]
 
 

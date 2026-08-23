@@ -652,7 +652,7 @@ def capture_execution(
         "repository_state_after": assessment_after,
         "process_environment_overrides": {"PYTHONDONTWRITEBYTECODE": "1"},
     }
-    receipt["execution_context_sha256"] = _json_hash({
+    receipt["execution_inputs_sha256"] = _json_hash({
         "project_id": receipt["project_id"],
         "source_snapshot": source_before,
         "approved_scope_sha256": receipt["approved_scope_sha256"],
@@ -664,12 +664,15 @@ def capture_execution(
         "runtime_type": receipt["runtime_type"],
         "runtime_name": receipt["runtime_name"],
         "environment_attestation_sha256": environment_before["attestation_sha256"],
+        "evaluator": _compatible_evaluator(receipt["evaluator_identity"]),
+    })
+    receipt["execution_context_sha256"] = _json_hash({
+        "execution_inputs_sha256": receipt["execution_inputs_sha256"],
         "produced_artifacts": [
             {key: item.get(key) for key in ("kind", "sha256", "bytes", "produced_during_execution")}
             for item in produced
         ],
         "exit_code": completed.returncode,
-        "evaluator": _compatible_evaluator(receipt["evaluator_identity"]),
     })
     receipt["receipt_sha256"] = _json_hash(receipt)
     path = control / f"receipts/{receipt['receipt_sha256']}.json"
@@ -724,6 +727,7 @@ def receipt_binding_for_junit(
         "source_sha256": _sha256(path),
         "source_bytes": path.stat().st_size,
         "receipt_sha256": receipt["receipt_sha256"],
+        "execution_inputs_sha256": receipt["execution_inputs_sha256"],
         "execution_context_sha256": receipt["execution_context_sha256"],
         "environment_attestation_sha256": receipt["environment_attestation_before"]["attestation_sha256"],
     }

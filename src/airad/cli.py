@@ -35,6 +35,13 @@ from .evidence import (
     verify_requirement,
 )
 from .gate import GateError, evaluate_gate, freeze_spec
+from .execution import (
+    ExecutionAttestationError,
+    attest_environment,
+    capture_execution,
+    review_untracked_exception,
+    upgrade_attached_assurance,
+)
 
 
 app = typer.Typer(no_args_is_help=True, help="AI-native rapid application development controls.")
@@ -182,11 +189,12 @@ def import_junit_command(
     path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=False),
     project: str | None = typer.Option(None, "--project", help="Attached project name or ID."),
     state_home: Path | None = typer.Option(None, "--state-home", file_okay=False),
+    receipt: Path | None = typer.Option(None, "--receipt", help="AI-RAD execution receipt path."),
 ) -> None:
     """Deterministically import gate-eligible JUnit XML test results."""
     try:
         if project:
-            result = import_attached_junit(project, Path(source), command, state_home)
+            result = import_attached_junit(project, Path(source), command, state_home, receipt)
         else:
             root = find_project(path)
             result = import_junit_results(root, source, command)
@@ -377,6 +385,93 @@ def bind_evaluator_command(
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(2) from exc
     console.print(f"Bound evaluator package SHA-256: {identity['package_sha256']}")
+
+
+@app.command("upgrade-assurance")
+def upgrade_assurance_command(
+    project: str = typer.Argument(...),
+    state_home: Path | None = typer.Option(None, "--state-home", file_okay=False),
+) -> None:
+    """Enable M5 execution receipts and repository policy for an existing attachment."""
+    try:
+        policy = upgrade_attached_assurance(project, state_home)
+    except AttachedProjectError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    console.print(f"Enabled assurance policy {policy['policy_version']}; re-freeze and recapture evidence")
+
+
+@app.command("attest-environment")
+def attest_environment_command(
+    project: str = typer.Argument(...),
+    output_json: bool = typer.Option(False, "--json"),
+    state_home: Path | None = typer.Option(None, "--state-home", file_okay=False),
+) -> None:
+    """Capture a content-addressed inventory of the declared target environment."""
+    try:
+        attestation = attest_environment(project, state_home)
+    except ExecutionAttestationError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    if output_json:
+        console.print_json(json.dumps(attestation))
+    else:
+        console.print(
+            f"Environment {attestation['runtime_name']}: {attestation['attestation_sha256']} "
+            f"({attestation['package_inventory']['package_count']} packages)"
+        )
+
+
+@app.command("capture-execution")
+def capture_execution_command(
+    project: str = typer.Argument(...),
+    command: list[str] = typer.Argument(..., help="Exact target argv; place after --."),
+    junit: Path = typer.Option(..., "--junit", help="External JUnit path produced by the command."),
+    coverage: Path | None = typer.Option(None, "--coverage", help="Optional external coverage artifact."),
+    state_home: Path | None = typer.Option(None, "--state-home", file_okay=False),
+    output_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Run one bounded argv through the attached conda environment and emit a receipt."""
+    artifacts = [("junit", junit)]
+    if coverage is not None:
+        artifacts.append(("coverage", coverage))
+    try:
+        receipt = capture_execution(project, command, artifacts, state_home)
+    except ExecutionAttestationError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    if output_json:
+        console.print_json(json.dumps(receipt))
+    else:
+        console.print(f"Receipt: {receipt['source']}")
+        console.print(f"Context: {receipt['execution_context_sha256']}")
+        console.print(f"Exit code: {receipt['exit_code']}")
+    if receipt["exit_code"] != 0:
+        raise typer.Exit(1)
+
+
+@app.command("review-untracked")
+def review_untracked_command(
+    project: str = typer.Argument(...),
+    path_or_pattern: str = typer.Argument(...),
+    classification: str = typer.Option(..., "--classification"),
+    reason: str = typer.Option(..., "--reason"),
+    reviewer: str = typer.Option(..., "--reviewer"),
+    release_relevant: bool = typer.Option(False, "--release-relevant/--not-release-relevant"),
+    approved: bool = typer.Option(False, "--approve/--reject"),
+    state_home: Path | None = typer.Option(None, "--state-home", file_okay=False),
+) -> None:
+    """Record one explicit, reviewed untracked-file classification."""
+    try:
+        record = review_untracked_exception(
+            project, path_or_pattern, classification, reason,
+            release_relevant, reviewer, approved, state_home,
+        )
+    except ExecutionAttestationError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    effect = "exception" if record["approved"] and not record["release_relevant"] else "classification only"
+    console.print(f"Reviewed {record['path_or_pattern']}: {effect}")
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ from .storage import atomic_write_text
 
 
 ATTACHED_SCHEMA_VERSION = "1.0"
-ATTACHED_POLICY_VERSION = "M4.1"
+ATTACHED_POLICY_VERSION = "M5.1"
 IDENTITY_COMPATIBILITY_FIELDS = (
     "airad_version", "package_sha256", "schema_version", "policy_version",
 )
@@ -305,6 +305,13 @@ def attach_project(
         "test_results": None,
         "acceptance_results": [],
     }, indent=2) + "\n")
+    from .execution import initialize_repository_policy
+    initialize_repository_policy(control)
+    manifest["assurance"] = {
+        "policy_version": ATTACHED_POLICY_VERSION,
+        "execution_receipts_required": True,
+    }
+    _write_yaml(manifest_path, manifest)
     return control, manifest, True
 
 
@@ -407,21 +414,10 @@ def bind_evaluator(project: str, state_home: Path | None = None) -> dict[str, An
 
 
 def snapshot_attached(manifest: dict[str, Any]) -> dict[str, Any]:
-    root = Path(manifest["project"]["root"])
     governed, _, _ = _scope_classification(manifest)
-    records = []
-    for relative in governed:
-        path = root / relative
-        if path.is_file():
-            records.append({"path": relative, "sha256": _sha256(path), "bytes": path.stat().st_size})
-    records.sort(key=lambda item: item["path"])
-    digest = hashlib.sha256()
-    for record in records:
-        digest.update(record["path"].encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(bytes.fromhex(record["sha256"]))
-        digest.update(b"\0")
-    return {"algorithm": "SHA-256", "sha256": digest.hexdigest(), "files": records}
+    from .execution import tracked_snapshot_records
+    records = tracked_snapshot_records(manifest, governed)
+    return {"algorithm": "SHA-256", "sha256": _json_hash(records), "files": records}
 
 
 def add_baseline_requirement(
@@ -561,6 +557,7 @@ def _evidence_bindings(control: Path, manifest: dict[str, Any]) -> dict[str, Any
     freeze = control / "freezes/SPEC_FREEZE.json"
     if not freeze.is_file():
         raise AttachedProjectError("attached specification must be frozen before recording evidence")
+    from .execution import repository_policy_sha256
     return {
         "source_snapshot": snapshot_attached(manifest),
         "approved_scope_sha256": manifest["source"].get("approved_scope_sha256"),
@@ -568,22 +565,37 @@ def _evidence_bindings(control: Path, manifest: dict[str, Any]) -> dict[str, Any
         "evaluator": evaluator_identity(),
         "target_commit": _target_commit(manifest),
         "runtime": manifest["runtime"],
+        "repository_policy_sha256": repository_policy_sha256(control),
     }
 
 
 def import_attached_junit(
-    project: str, source: Path, command: str, state_home: Path | None = None,
+    project: str,
+    source: Path,
+    command: str,
+    state_home: Path | None = None,
+    receipt_source: Path | None = None,
 ) -> dict[str, Any]:
     if not command.strip():
         raise AttachedProjectError("test command must not be empty")
     control, manifest = resolve_attached(project, state_home)
+    from .execution import load_repository_policy, receipt_binding_for_junit
+    policy = load_repository_policy(control)
+    if policy.get("execution_receipts_required") and receipt_source is None:
+        raise AttachedProjectError("an execution receipt is required for attached JUnit import")
+    receipt_binding = (
+        receipt_binding_for_junit(control, manifest, receipt_source, source)
+        if receipt_source is not None else None
+    )
     copied = _copy_evidence_source(control, source)
     counts = parse_junit(control / copied["source"])
     evidence_path = control / "evidence/EVIDENCE.json"
     evidence = _load_json(evidence_path)
     result = {
         **counts, "command": command.strip(), **copied, "importer": "junit",
-        **_evidence_bindings(control, manifest), "recorded_at": _now(),
+        **_evidence_bindings(control, manifest),
+        "execution_receipt": receipt_binding,
+        "recorded_at": _now(),
     }
     previous = evidence.get("test_results")
     comparable = lambda item: {key: value for key, value in (item or {}).items() if key != "recorded_at"}
@@ -611,13 +623,16 @@ def record_attached_acceptance(
     if result not in {"PASS", "FAIL"}:
         raise AttachedProjectError("acceptance result must be PASS or FAIL")
     copied = _copy_evidence_source(control, source)
+    evidence_path = control / "evidence/EVIDENCE.json"
+    evidence = _load_json(evidence_path)
+    test_results = evidence.get("test_results") if isinstance(evidence, dict) else None
     record = {
         "criterion_id": criterion_id, "result": result, **copied,
         "human_acceptance": human_acceptance,
-        **_evidence_bindings(control, manifest), "recorded_at": _now(),
+        **_evidence_bindings(control, manifest),
+        "execution_receipt": test_results.get("execution_receipt") if isinstance(test_results, dict) else None,
+        "recorded_at": _now(),
     }
-    evidence_path = control / "evidence/EVIDENCE.json"
-    evidence = _load_json(evidence_path)
     previous = next((item for item in reversed(evidence["acceptance_results"]) if item.get("criterion_id") == criterion_id), None)
     comparable = lambda item: {key: value for key, value in (item or {}).items() if key != "recorded_at"}
     if comparable(previous) == comparable(record):
@@ -663,6 +678,13 @@ def _source_binding_detail(control: Path, manifest: dict[str, Any], record: dict
         return False, "target Git commit changed after evidence capture"
     if record.get("runtime") != manifest.get("runtime"):
         return False, "target runtime declaration changed after evidence capture"
+    try:
+        from .execution import repository_policy_sha256
+        current_policy = repository_policy_sha256(control)
+    except AttachedProjectError as exc:
+        return False, str(exc)
+    if record.get("repository_policy_sha256") != current_policy:
+        return False, "repository policy changed after evidence capture"
     if record.get("source_snapshot") != snapshot_attached(manifest):
         return False, "governed source changed after evidence capture"
     if not _identity_matches(record.get("evaluator"), evaluator_identity()):
@@ -777,13 +799,30 @@ def evaluate_attached_gate(
     checks.append(AttachedCheck("tracked_scope_coverage", "PASS" if coverage_ok else "FAIL", coverage_detail))
     checks.append(_runtime_check(manifest))
     try:
-        repo = _repo(Path(manifest["project"]["root"]))
-        dirty = bool(repo.git.status("--porcelain"))
-        clean_ok = not manifest["git"].get("require_clean_for_gate") or not dirty
-        clean_detail = "target Git tree is clean" if not dirty else "target Git tree is dirty"
+        from .execution import assess_repository
+        repository = assess_repository(manifest, control)
+        clean_ok = not repository["tracked_changes"] and not repository["unknown_untracked"]
+        clean_detail = (
+            f"target has {len(repository['excepted_untracked'])} reviewed untracked exception(s)"
+            if clean_ok and repository["excepted_untracked"]
+            else "target Git tree is clean" if clean_ok
+            else (
+                f"tracked changes={repository['tracked_changes']}; "
+                f"unknown untracked={repository['unknown_untracked']}"
+            )
+        )
+        semantics_ok = not repository["semantic_failures"]
+        semantics_detail = (
+            "governed symlink and submodule state is safe"
+            if semantics_ok else "; ".join(repository["semantic_failures"])
+        )
     except Exception as exc:
         clean_ok, clean_detail = False, f"target Git repository is unavailable: {exc}"
+        semantics_ok, semantics_detail = False, f"repository semantics cannot be evaluated: {exc}"
     checks.append(AttachedCheck("target_git_cleanliness", "PASS" if clean_ok else "FAIL", clean_detail))
+    checks.append(AttachedCheck(
+        "repository_link_submodule_semantics", "PASS" if semantics_ok else "FAIL", semantics_detail,
+    ))
     intent_failures = []
     for relative, sections in (
         ("intent/INTENT.md", INTENT_SECTIONS),
@@ -843,6 +882,12 @@ def evaluate_attached_gate(
         test_ok = file_ok and binding_ok and totals_ok
         test_detail = f"{file_detail}; {binding_detail}; {totals_detail}"
     checks.append(AttachedCheck("test_evidence", "PASS" if test_ok else "FAIL", test_detail))
+    try:
+        from .execution import validate_bound_execution
+        execution_status, execution_detail = validate_bound_execution(control, manifest, test)
+    except Exception as exc:
+        execution_status, execution_detail = "FAIL", f"execution receipt cannot be evaluated: {exc}"
+    checks.append(AttachedCheck("execution_receipt", execution_status, execution_detail))
     current_snapshot = snapshot_attached(manifest) if coverage_ok else None
     source_ok = isinstance(test, dict) and test.get("source_snapshot") == current_snapshot and bool(current_snapshot and current_snapshot["files"])
     checks.append(AttachedCheck(

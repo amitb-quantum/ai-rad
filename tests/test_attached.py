@@ -7,6 +7,12 @@ from typer.testing import CliRunner
 import yaml
 
 from airad.cli import app
+from airad.execution import (
+    ExecutionAttestationError,
+    capture_execution,
+    load_execution_receipt,
+    review_untracked_exception,
+)
 from airad.attached import (
     AttachedProjectError,
     INTENT_SECTIONS,
@@ -48,7 +54,7 @@ def _complete_markdown(path: Path, title: str, sections: tuple[str, ...]) -> Non
     path.write_text("\n".join(content))
 
 
-def _prepared(tmp_path: Path) -> tuple[Path, Path, str]:
+def _prepared(tmp_path: Path, pre_capture=None) -> tuple[Path, Path, str]:
     root = _repository(tmp_path)
     state = tmp_path / "state"
     control, manifest, created = attach_project(root, "ai-rad", "demo", state)
@@ -63,11 +69,18 @@ def _prepared(tmp_path: Path) -> tuple[Path, Path, str]:
     verify_attached_requirement(project, "BR-001", state)
     approve_scope(project, state)
     freeze_attached_spec(project, state)
-    junit = tmp_path / "pytest.xml"
-    junit.write_text("<testsuite tests='2' failures='0' errors='0'/>")
+    if pre_capture is not None:
+        pre_capture(root, state, project, control)
+    junit = control / "evidence/pytest.xml"
+    junit_text = "<testsuite tests='2' failures='0' errors='0'/>"
+    command = [
+        "python", "-c",
+        f"from pathlib import Path; Path({str(junit)!r}).write_text({junit_text!r})",
+    ]
+    receipt = capture_execution(project, command, [("junit", junit)], state)
     acceptance = tmp_path / "acceptance.md"
     acceptance.write_text("The bounded behavior was observed.")
-    import_attached_junit(project, junit, "conda run -n ai-rad pytest", state)
+    import_attached_junit(project, junit, " ".join(command), state, Path(receipt["source"]))
     record_attached_acceptance(project, "TEST-BR-001", "PASS", acceptance, True, state)
     return root, state, project
 
@@ -83,7 +96,7 @@ def test_clean_attached_project_with_bound_evidence_allows(tmp_path: Path) -> No
     assert result["decision"] == "ALLOW", result
     assert all(check["status"] == "PASS" for check in result["checks"])
     assert result["evaluator"]["package_sha256"]
-    assert result["evaluator"]["policy_version"] == "M4.1"
+    assert result["evaluator"]["policy_version"] == "M5.1"
     assert Repo(root).is_dirty(untracked_files=True) is False
 
 
@@ -237,6 +250,18 @@ def test_attached_cli_complete_workflow(tmp_path: Path) -> None:
     listed = runner.invoke(app, ["attached", "--json", *common])
     assert listed.exit_code == 0, listed.output
     assert json.loads(listed.output)[0]["name"] == "demo"
+    upgraded = runner.invoke(app, ["upgrade-assurance", "demo", *common])
+    assert upgraded.exit_code == 0, upgraded.output
+    attested = runner.invoke(app, ["attest-environment", "demo", "--json", *common])
+    assert attested.exit_code == 0, attested.output
+    assert json.loads(attested.output)["package_inventory"]["package_count"] > 0
+    reviewed = runner.invoke(app, [
+        "review-untracked", "demo", "local.generated", "--classification", "generated",
+        "--reason", "Reviewed fixture output.", "--reviewer", "CLI test reviewer",
+        "--not-release-relevant", "--approve", *common,
+    ])
+    assert reviewed.exit_code == 0, reviewed.output
+    assert "exception" in reviewed.output
     control, _ = resolve_attached("demo", state)
     _complete_markdown(control / "intent/INTENT.md", "Intent", INTENT_SECTIONS)
     _complete_markdown(control / "intent/VALUE_HYPOTHESIS.md", "Value", VALUE_SECTIONS)
@@ -254,14 +279,24 @@ def test_attached_cli_complete_workflow(tmp_path: Path) -> None:
     for command in commands:
         result = runner.invoke(app, command)
         assert result.exit_code == 0, result.output
-    junit = tmp_path / "cli-junit.xml"
-    junit.write_text("<testsuite tests='1' failures='0'/>")
+    junit = control / "evidence/cli-junit.xml"
+    junit_text = "<testsuite tests='1' failures='0'/>"
+    execution_command = [
+        "python", "-c",
+        f"from pathlib import Path; Path({str(junit)!r}).write_text({junit_text!r})",
+    ]
+    captured = runner.invoke(app, [
+        "capture-execution", "demo", "--junit", str(junit), *common, "--json", "--",
+        *execution_command,
+    ])
+    assert captured.exit_code == 0, captured.output
+    receipt = json.loads(captured.output)["source"]
     acceptance = tmp_path / "cli-acceptance.md"
     acceptance.write_text("Accepted.")
     commands = [
         [
             "import-junit", str(junit), "--command", "conda run -n ai-rad pytest",
-            "--project", "demo", *common,
+            "--project", "demo", "--receipt", receipt, *common,
         ],
         [
             "record-evidence", "TEST-BR-001", "--result", "PASS", "--source",
@@ -303,3 +338,184 @@ def test_attached_cli_human_deny_and_error_paths(tmp_path: Path) -> None:
     missing = runner.invoke(app, ["status", "missing", *common])
     assert missing.exit_code == 2
     assert "attached project not found" in missing.output
+
+
+def _receipt_for(state: Path, project: str) -> tuple[Path, dict]:
+    control, _ = resolve_attached(project, state)
+    evidence = json.loads((control / "evidence/EVIDENCE.json").read_text())
+    binding = evidence["test_results"]["execution_receipt"]
+    return load_execution_receipt(control, binding["source"])
+
+
+def test_execution_receipt_records_exact_machine_context(tmp_path: Path) -> None:
+    _, state, project = _prepared(tmp_path)
+    path, receipt = _receipt_for(state, project)
+    assert path.is_file()
+    assert receipt["command"][0:2] == ["python", "-c"]
+    assert receipt["exit_code"] == 0
+    assert receipt["source_snapshot_before"] == receipt["source_snapshot_after"]
+    assert receipt["environment_attestation_before"]["attestation_sha256"]
+    assert receipt["environment_attestation_before"] == receipt["environment_attestation_after"]
+    assert receipt["produced_artifacts"][0]["kind"] == "junit"
+    assert receipt["produced_artifacts"][0]["produced_during_execution"] is True
+    assert receipt["receipt_sha256"]
+    assert receipt["execution_context_sha256"]
+
+
+def test_simulated_environment_change_after_receipt_denies(tmp_path: Path, monkeypatch) -> None:
+    _, state, project = _prepared(tmp_path)
+    import airad.execution as execution
+    original = execution.capture_environment_attestation
+
+    def changed(control, manifest, write=True):
+        value = original(control, manifest, write)
+        if not write:
+            value = dict(value)
+            value["attestation_sha256"] = "f" * 64
+        return value
+
+    monkeypatch.setattr(execution, "capture_environment_attestation", changed)
+    result = evaluate_attached_gate(project, state, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "execution_receipt")
+    assert result["decision"] == "DENY"
+    assert check["status"] == "FAIL"
+    assert "current target environment differs" in check["detail"]
+
+
+def test_receipt_produced_artifact_substitution_denies(tmp_path: Path) -> None:
+    _, state, project = _prepared(tmp_path)
+    control, _ = resolve_attached(project, state)
+    _, receipt = _receipt_for(state, project)
+    artifact = control / receipt["produced_artifacts"][0]["source"]
+    artifact.write_text("<testsuite tests='2' failures='2'/>")
+    result = evaluate_attached_gate(project, state, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "execution_receipt")
+    assert result["decision"] == "DENY"
+    assert "produced artifact is missing, changed, or unproven" in check["detail"]
+
+
+def test_receipt_file_mutation_denies(tmp_path: Path) -> None:
+    _, state, project = _prepared(tmp_path)
+    path, _ = _receipt_for(state, project)
+    path.write_text(path.read_text() + "\n")
+    result = evaluate_attached_gate(project, state, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "execution_receipt")
+    assert result["decision"] == "DENY"
+    assert "content changed" in check["detail"]
+
+
+def test_refrozen_spec_after_receipt_denies(tmp_path: Path) -> None:
+    _, state, project = _prepared(tmp_path)
+    control, _ = resolve_attached(project, state)
+    requirements = control / "requirements/REQUIREMENTS.yaml"
+    document = yaml.safe_load(requirements.read_text())
+    document["requirements"][0]["statement"] += " Updated specification."
+    requirements.write_text(yaml.safe_dump(document, sort_keys=False))
+    freeze_attached_spec(project, state)
+    result = evaluate_attached_gate(project, state, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "execution_receipt")
+    assert result["decision"] == "DENY"
+    assert "specification freeze differs" in check["detail"]
+
+
+def test_reviewed_nonrelease_untracked_file_can_allow(tmp_path: Path) -> None:
+    def setup(root, state, project, _control):
+        (root / "generated.log").write_text("local generated output\n")
+        review_untracked_exception(
+            project, "generated.log", "generated", "Bounded test-generated local output.",
+            False, "test reviewer", True, state,
+        )
+
+    _, state, project = _prepared(tmp_path, setup)
+    result = evaluate_attached_gate(project, state, write=False)
+    cleanliness = next(item for item in result["checks"] if item["name"] == "target_git_cleanliness")
+    assert result["decision"] == "ALLOW", result
+    assert cleanliness["status"] == "PASS"
+    assert "1 reviewed untracked exception" in cleanliness["detail"]
+
+
+def test_blanket_untracked_exception_is_rejected(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    state = tmp_path / "state"
+    _, manifest, _ = attach_project(root, "ai-rad", "demo", state)
+    with pytest.raises(ExecutionAttestationError, match="blanket"):
+        review_untracked_exception(
+            manifest["project"]["id"], "**", "generated", "Everything is ignored.",
+            False, "reviewer", True, state,
+        )
+
+
+def test_governed_symlink_escape_denies_without_following(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    link = root / "src/demo/escape.py"
+    link.symlink_to("/etc/passwd")
+    repo = Repo(root)
+    repo.index.add(["src/demo/escape.py"])
+    actor = Actor("AI-RAD Test", "airad@example.invalid")
+    repo.index.commit("add unsafe symlink", author=actor, committer=actor)
+    state = tmp_path / "state"
+    _, manifest, _ = attach_project(root, "ai-rad", "demo", state)
+    approve_scope(manifest["project"]["id"], state)
+    snapshot = snapshot_attached(manifest)
+    link_record = next(item for item in snapshot["files"] if item["path"] == "src/demo/escape.py")
+    assert link_record["kind"] == "symlink"
+    assert link_record["target"] == "/etc/passwd"
+    assert link_record["bytes"] == len("/etc/passwd")
+    result = evaluate_attached_gate(manifest["project"]["id"], state, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "repository_link_submodule_semantics")
+    assert result["decision"] == "DENY"
+    assert "absolute governed symlink is unsafe" in check["detail"]
+
+
+def test_missing_governed_submodule_fails_closed(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    repo = Repo(root)
+    pointer = repo.head.commit.hexsha
+    repo.git.update_index("--add", "--cacheinfo", f"160000,{pointer},src/vendor")
+    actor = Actor("AI-RAD Test", "airad@example.invalid")
+    repo.index.commit("add missing submodule", author=actor, committer=actor)
+    state = tmp_path / "state"
+    _, manifest, _ = attach_project(root, "ai-rad", "demo", state)
+    approve_scope(manifest["project"]["id"], state)
+    snapshot = snapshot_attached(manifest)
+    submodule = next(item for item in snapshot["files"] if item["path"] == "src/vendor")
+    assert submodule["kind"] == "submodule"
+    assert submodule["gitlink_commit"] == pointer
+    result = evaluate_attached_gate(manifest["project"]["id"], state, write=False)
+    check = next(item for item in result["checks"] if item["name"] == "repository_link_submodule_semantics")
+    assert result["decision"] == "DENY"
+    assert "missing or uninitialized" in check["detail"]
+
+
+def test_repeated_receipt_capture_has_stable_context_identity(tmp_path: Path) -> None:
+    _, state, project = _prepared(tmp_path)
+    control, _ = resolve_attached(project, state)
+    _, first = _receipt_for(state, project)
+    junit = control / "evidence/pytest.xml"
+    second = capture_execution(project, first["command"], [("junit", junit)], state)
+    assert second["receipt_sha256"] != first["receipt_sha256"]
+    assert second["execution_context_sha256"] == first["execution_context_sha256"]
+    assert second["started_at"] != first["started_at"]
+
+
+def test_failed_execution_receipt_cannot_be_imported(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    state = tmp_path / "state"
+    control, manifest, _ = attach_project(root, "ai-rad", "demo", state)
+    project = manifest["project"]["id"]
+    _complete_markdown(control / "intent/INTENT.md", "Intent", INTENT_SECTIONS)
+    _complete_markdown(control / "intent/VALUE_HYPOTHESIS.md", "Value", VALUE_SECTIONS)
+    add_baseline_requirement(project, "The command MUST pass.", "reliability", "critical", "Run it.", state)
+    verify_attached_requirement(project, "BR-001", state)
+    approve_scope(project, state)
+    freeze_attached_spec(project, state)
+    junit = control / "evidence/failed.xml"
+    text = "<testsuite tests='1' failures='1'/>"
+    command = [
+        "python", "-c",
+        f"from pathlib import Path; Path({str(junit)!r}).write_text({text!r}); raise SystemExit(7)",
+    ]
+    receipt = capture_execution(project, command, [("junit", junit)], state)
+    assert receipt["exit_code"] == 7
+    with pytest.raises(ExecutionAttestationError, match="exited with 7"):
+        import_attached_junit(project, junit, " ".join(command), state, Path(receipt["source"]))

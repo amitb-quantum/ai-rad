@@ -1,0 +1,138 @@
+{
+  "schema_version": "1.0",
+  "captured_at": "2026-08-23T03:00:08.630040+00:00",
+  "selected_project": "tnbench",
+  "project_id": "tnbench-58ff3a1d9f21",
+  "ai_rad_sha": "13df0add58fc1f3026b8bbacd5507a8e327da1d6",
+  "target_sha": "473fad49ee5604c8da61087a3ee85c6d4d094318",
+  "upstream_submodule_sha": "29bf4d07fa3a16c8d280e717780633299da84c27",
+  "environment_attestation_sha256": "a8236c3df45bbc3be14b0118c11422a4d38e0af00bcb8539dd8bcd2071ff238d",
+  "baseline_receipt_sha256": "dffa427a736c591e84f35860d3787ca9a0a25246ed3883c536c45f36188296c5",
+  "scenarios": [
+    {
+      "name": "clean baseline",
+      "expected": "ALLOW",
+      "actual": "ALLOW",
+      "passed": true,
+      "blocking_checks": []
+    },
+    {
+      "name": "source changed after receipt",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "target_git_cleanliness=FAIL",
+        "test_evidence=FAIL",
+        "execution_receipt=FAIL",
+        "evaluated_source_binding=FAIL",
+        "acceptance_evidence=FAIL"
+      ]
+    },
+    {
+      "name": "environment attestation changed",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "test_evidence=FAIL",
+        "execution_receipt=FAIL",
+        "acceptance_evidence=FAIL"
+      ]
+    },
+    {
+      "name": "test artifact substituted",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "execution_receipt=FAIL"
+      ]
+    },
+    {
+      "name": "receipt mutated",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "execution_receipt=FAIL"
+      ]
+    },
+    {
+      "name": "governed scope changed",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "approved_governed_scope=FAIL"
+      ]
+    },
+    {
+      "name": "unknown tracked implementation file",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "tracked_scope_coverage=FAIL",
+        "target_git_cleanliness=FAIL",
+        "evaluated_source_binding=FAIL"
+      ]
+    },
+    {
+      "name": "unknown untracked file",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "target_git_cleanliness=FAIL"
+      ]
+    },
+    {
+      "name": "missing native environment",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "target_runtime=UNABLE_TO_EVALUATE",
+        "test_evidence=FAIL",
+        "execution_receipt=FAIL",
+        "acceptance_evidence=FAIL"
+      ],
+      "unable_to_evaluate_observed": true
+    },
+    {
+      "name": "repeated unchanged evaluation",
+      "expected": "SEMANTICALLY_DETERMINISTIC_ALLOW",
+      "actual": "SEMANTICALLY_DETERMINISTIC_ALLOW",
+      "passed": true,
+      "blocking_checks": []
+    },
+    {
+      "name": "explicit repository relocation",
+      "expected": "STABLE_IDENTITY_EXPLICIT_RELOCATION_STALES_OLD_RECEIPT",
+      "actual": "STABLE_IDENTITY_EXPLICIT_RELOCATION_STALES_OLD_RECEIPT",
+      "passed": true,
+      "blocking_checks": [
+        "execution_receipt=FAIL"
+      ]
+    },
+    {
+      "name": "dirty pinned QAT submodule",
+      "expected": "DENY",
+      "actual": "DENY",
+      "passed": true,
+      "blocking_checks": [
+        "target_git_cleanliness=FAIL",
+        "repository_link_submodule_semantics=FAIL"
+      ],
+      "project_specific_check_observed": true
+    }
+  ],
+  "false_allow_count": 0,
+  "false_deny_count": 0,
+  "semantic_mismatch_count": 0,
+  "scratch_clean_after": true,
+  "scratch_submodule_clean_after": true,
+  "real_target_status_unchanged": true,
+  "real_submodule_status_unchanged": true
+}

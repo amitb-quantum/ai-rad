@@ -44,7 +44,10 @@ from .execution import (
 )
 
 
-app = typer.Typer(no_args_is_help=True, help="AI-native rapid application development controls.")
+app = typer.Typer(
+    no_args_is_help=True,
+    help="Evidence-driven development assurance for AI-assisted software.",
+)
 console = Console()
 
 

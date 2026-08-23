@@ -1,0 +1,17 @@
+include CHANGELOG.md
+include CODE_OF_CONDUCT.md
+include CONTRIBUTING.md
+include LICENSE
+include README.md
+include SECURITY.md
+include environment.yml
+recursive-include docs *.md
+recursive-include examples *.md *.py *.txt
+include provenance/ENVIRONMENT.yaml
+include provenance/M[3-6]_*.json
+include provenance/M[3-6]_*.yaml
+include provenance/M7_BASELINE.yaml
+include scripts/check_docs_links.py
+include scripts/check_public_repo.py
+include scripts/check_release_metadata.py
+recursive-include tests *.py

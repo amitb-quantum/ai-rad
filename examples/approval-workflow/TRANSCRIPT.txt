@@ -1,0 +1,84 @@
+AI-RAD approval-workflow demo transcript
+Captured: 2026-08-22 on Ubuntu 26.04 LTS
+Source: built ai_rad-0.1.0-py3-none-any.whl installed in a clean Python 3.12 venv
+
+$ airad init approval-demo --parent /tmp/airad-demo-v5s0tgrp
+Initialized AI-RAD project at /tmp/airad-demo-v5s0tgrp/approval-demo
+
+$ airad discover "An actor MUST NOT approve their own request." --class authorization --severity critical
+Recorded DISC-001
+
+$ airad promote DISC-001 --verification "Run positive and negative approval-policy tests."
+Promoted DISC-001 -> BR-001 -> TEST-BR-001
+
+$ airad verify-requirement BR-001
+Verified BR-001
+
+$ airad freeze-spec
+Frozen 4 artifacts with SHA-256
+
+$ python -m pytest 05_tests -q --junitxml=06_evidence/pytest.xml
+..                                                                       [100%]
+2 passed in 0.01s
+
+$ airad import-junit 06_evidence/pytest.xml --command "python -m pytest 05_tests -q --junitxml=06_evidence/pytest.xml"
+Imported JUnit: 2 passed, 0 failed, 0 errors, 0 skipped
+
+$ airad record-evidence TEST-BR-001 --result PASS --source 06_evidence/TEST-BR-001.md
+Recorded PASS evidence for TEST-BR-001
+
+$ airad gate
+PASS  required_artifact_completeness: all required artifacts are complete
+PASS  schema_validity: all structured artifacts validate
+PASS  acceptance_criteria_validity: all links are valid
+PASS  test_results: importer=junit, passed=2, failed=0, errors=0, skipped=0, source bound: 06_evidence/pytest.xml, specification freeze binding matches
+PASS  evaluated_source_binding: SHA-256 snapshot matches 2 governed files
+PASS  unresolved_critical_requirements: no unresolved critical requirements
+PASS  evidence_completeness: all criteria have content-bound passing evidence
+PASS  spec_drift: no drift from frozen specification
+
+PRODUCTION GATE: ALLOW
+
+Changed governed source after evidence capture; behavior is unchanged.
+
+$ python -m pytest 05_tests -q
+..                                                                       [100%]
+2 passed in 0.00s
+
+$ airad gate
+PASS  required_artifact_completeness: all required artifacts are complete
+PASS  schema_validity: all structured artifacts validate
+PASS  acceptance_criteria_validity: all links are valid
+PASS  test_results: importer=junit, passed=2, failed=0, errors=0, skipped=0, source bound: 06_evidence/pytest.xml, specification freeze binding matches
+FAIL  evaluated_source_binding: governed implementation or tests changed after test capture
+PASS  unresolved_critical_requirements: no unresolved critical requirements
+PASS  evidence_completeness: all criteria have content-bound passing evidence
+PASS  spec_drift: no drift from frozen specification
+
+PRODUCTION GATE: DENY
+
+Remediation: recapture and import tests against the changed source.
+
+$ python -m pytest 05_tests -q --junitxml=06_evidence/pytest.xml
+..                                                                       [100%]
+2 passed in 0.00s
+
+$ airad import-junit 06_evidence/pytest.xml --command "python -m pytest 05_tests -q --junitxml=06_evidence/pytest.xml"
+Imported JUnit: 2 passed, 0 failed, 0 errors, 0 skipped
+
+$ airad record-evidence TEST-BR-001 --result PASS --source 06_evidence/TEST-BR-001.md
+Recorded PASS evidence for TEST-BR-001
+
+$ airad gate
+PASS  required_artifact_completeness: all required artifacts are complete
+PASS  schema_validity: all structured artifacts validate
+PASS  acceptance_criteria_validity: all links are valid
+PASS  test_results: importer=junit, passed=2, failed=0, errors=0, skipped=0, source bound: 06_evidence/pytest.xml, specification freeze binding matches
+PASS  evaluated_source_binding: SHA-256 snapshot matches 2 governed files
+PASS  unresolved_critical_requirements: no unresolved critical requirements
+PASS  evidence_completeness: all criteria have content-bound passing evidence
+PASS  spec_drift: no drift from frozen specification
+
+PRODUCTION GATE: ALLOW
+
+DEMO RESULT: ALLOW -> DENY -> ALLOW

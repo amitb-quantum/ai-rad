@@ -364,7 +364,10 @@ def _conda_executable() -> Path:
     prefix = Path(sys.prefix)
     if len(prefix.parents) > 1:
         candidates.append(prefix.parents[1] / "bin/conda")
-    candidates.append(Path("/home/manager/miniforge3/bin/conda"))
+    candidates.extend((
+        Path.home() / "miniforge3/bin/conda",
+        Path.home() / "miniconda3/bin/conda",
+    ))
     found = shutil.which("conda")
     if found:
         candidates.append(Path(found))

@@ -646,7 +646,8 @@ def _runtime_check(manifest: dict[str, Any]) -> AttachedCheck:
     environment = manifest["runtime"].get("environment")
     candidates = [
         Path(sys.prefix).parents[1] / "bin/conda" if len(Path(sys.prefix).parents) > 1 else Path("/missing"),
-        Path("/home/manager/miniforge3/bin/conda"),
+        Path.home() / "miniforge3/bin/conda",
+        Path.home() / "miniconda3/bin/conda",
     ]
     executable = next((path for path in candidates if path.is_file()), None)
     if executable is None:

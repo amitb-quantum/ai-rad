@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu-26-04-python-3-12:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash -el {0}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Create the reference conda environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: ai-rad
+          environment-file: environment.yml
+          auto-activate-base: false
+
+      - name: Install build and test dependencies
+        run: python -m pip install --upgrade build pytest pytest-cov
+
+      - name: Run strict tests and coverage gate
+        run: >-
+          python -m pytest -W error --cov=airad --cov-report=term-missing
+          --cov-fail-under=80
+
+      - name: Audit public files and documentation
+        run: |
+          python scripts/check_public_repo.py
+          python scripts/check_docs_links.py
+          python scripts/check_release_metadata.py
+
+      - name: Run the public quickstart example
+        run: python examples/approval-workflow/run_demo.py
+
+      - name: Build distributions
+        run: python -m build
+
+      - name: Verify the wheel in a clean virtual environment
+        run: |
+          python -m venv /tmp/airad-wheel-smoke
+          /tmp/airad-wheel-smoke/bin/python -m pip install dist/*.whl
+          /tmp/airad-wheel-smoke/bin/airad --help
+          /tmp/airad-wheel-smoke/bin/python -c "import airad; assert airad.__version__ == '0.1.0'"

@@ -7,4 +7,6 @@ htmlcov/
 dist/
 build/
 .venv/
-
+.demo-work/
+.airad-state/
+*.log

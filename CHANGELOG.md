@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to AI-RAD are documented here. The format follows Keep a
+Changelog principles, and the project intends to use Semantic Versioning after
+the first public tag.
+
+## [0.1.0] - Unreleased release candidate
+
+### Added
+
+- generated-project lifecycle with discovery promotion, specification freeze,
+  JUnit evidence import, evidence binding, and a fail-closed release gate;
+- attached-project governance with external state and approved source scope;
+- evaluator, environment, repository-policy, and execution-receipt bindings;
+- reviewed handling of release-irrelevant untracked files;
+- heterogeneous pilot coverage and portable bounded argv execution; and
+- public quickstart, threat model, CI workflow, contribution and security policy,
+  and release-candidate audit evidence.
+
+### Security
+
+- stale specification, implementation, test, evidence, evaluator, environment,
+  repository-policy, and execution-context bindings deny release;
+- manual test totals are diagnostic and cannot authorize a gate; and
+- errors and unevaluable required checks fail closed.
+
+### Known limitations
+
+- the supported release-candidate platform is Ubuntu 26.04 LTS and Python 3.12;
+- attached execution receipts require an existing named conda environment;
+- the runner is not a security sandbox and receipts are not cryptographically signed;
+- no PyPI package, public repository, release, or `v0.1.0` tag exists yet.

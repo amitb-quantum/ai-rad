@@ -1,0 +1,165 @@
+schema_version: "1.0"
+milestone: M7
+title: Public Release Candidate Preparation
+recorded_date: "2026-08-22"
+adjudication: RELEASE_CANDIDATE_READY_WITH_LIMITATIONS
+platform:
+  distribution: Ubuntu
+  release: "26.04"
+  pretty_name: Ubuntu 26.04 LTS
+  architecture: x86_64
+  ubuntu_24_used_or_modified: false
+source:
+  repository: /home/manager/ai-rad
+  inherited_m6_commit: efdbf1051cf1f0499a162953373c0c2d3eb00d0b
+  m7_baseline_commit: aede2038315597c86e4a70097ad585f636f69760
+  release_candidate_source_commit: 8ecd0fa8b48c492e04aaabba5711b948fec53bb5
+  version: 0.1.0
+  tagged: false
+  remote_configured: false
+environment:
+  reference_conda_environment: ai-rad
+  reference_python: /home/manager/miniforge3/envs/ai-rad/bin/python
+  reference_python_version: 3.12.14
+verification:
+  pytest:
+    command: /home/manager/miniforge3/envs/ai-rad/bin/python -m pytest -W error --cov=airad --cov-report=term-missing --cov-fail-under=80
+    passed: 59
+    failed: 0
+    duration_seconds: 158.54
+    coverage_percent: 84.63
+    warnings_as_errors: passed
+  bytecode:
+    command: /home/manager/miniforge3/envs/ai-rad/bin/python -m compileall -q src tests scripts examples/approval-workflow
+    result: passed
+  release_metadata:
+    result: passed
+    documented_cli_commands_checked: 14
+    version_consistent: true
+    license_expression: Apache-2.0
+  documentation_links:
+    result: passed
+    local_targets_checked: 45
+build:
+  command: /home/manager/miniforge3/envs/ai-rad/bin/python -m build
+  result: passed
+  warnings: 0
+  wheel:
+    filename: ai_rad-0.1.0-py3-none-any.whl
+    sha256: c7717ee4bc5a589d986830f2ba57c9e25e84e87cffeeccb54da6835b3f3f12da
+    packaged_files: 29
+    packaged_uncompressed_bytes: 176574
+    schemas: 7
+    templates: 7
+    license_expression: Apache-2.0
+  sdist:
+    filename: ai_rad-0.1.0.tar.gz
+    sha256: ef9a7461cf609cb59cd204158e00c7f15ffb24b659b6bd49eb8397999cb41f4b
+    entries: 123
+    quickstart_included: true
+    demo_and_transcript_included: true
+    baseline_provenance_included: true
+clean_install:
+  result: passed
+  canonical_mechanism: python -m venv followed by python -m pip install <wheel>
+  system_python:
+    executable: /usr/bin/python3
+    version: 3.14.4
+    conda_involved: false
+    pip_check: passed
+    airad_help: passed
+    quickstart: passed
+  reference_python_venv:
+    version: 3.12.14
+    conda_activation_required_after_venv_creation: false
+    pip_check: passed
+    airad_help: passed
+    quickstart: passed
+quickstart:
+  runner: examples/approval-workflow/run_demo.py
+  test_cases: 2
+  external_services: 0
+  gpu_or_accelerator_use: false
+  result_sequence:
+    - ALLOW
+    - DENY
+    - ALLOW
+  denial_check: evaluated_source_binding
+  tests_passed_during_denial_scenario: true
+  terminal_evidence: examples/approval-workflow/TRANSCRIPT.txt
+attached_regressions:
+  evaluator_package_sha256: 634fb14bb3660ec2493059d737730bdc7cf0284c0eff6f9a3464d566bc9573c0
+  migration_precheck:
+    expected_decision: DENY
+    expected_failed_check: evaluator_binding
+    cases_observed: 4
+  cases:
+    - name: flexkv-real
+      target_commit: 68056872e0c9004a005e539b4fb24c6d597242d4
+      receipt_sha256: aeee391a8ac6dbb19aeb652626923e029a2f70cb9b07935cb28641fb1228d6c6
+      native_tests_passed: 4
+      decision: ALLOW
+      checks_passed: 16
+      checks_total: 16
+      target_status_unchanged: true
+    - name: flexkv-scratch
+      target_commit: 68056872e0c9004a005e539b4fb24c6d597242d4
+      receipt_sha256: 26482e331f7dd0651114c4b4647cfa06e4f4fccd85f12a5b54d298fb5f9a244c
+      native_tests_passed: 4
+      decision: ALLOW
+      checks_passed: 16
+      checks_total: 16
+      target_status_unchanged: true
+    - name: tnbench-real
+      target_commit: 473fad49ee5604c8da61087a3ee85c6d4d094318
+      receipt_sha256: 32f712bc93bc1888f33c89375eb92e7aac83fa7fa75bd1eb7195dca1314ce8c9
+      native_tests_passed: 4
+      decision: ALLOW
+      checks_passed: 16
+      checks_total: 16
+      target_status_unchanged: true
+    - name: tnbench-scratch
+      target_commit: 473fad49ee5604c8da61087a3ee85c6d4d094318
+      receipt_sha256: 4b875ea17f8118ffe3d92d0d71d7dabbefc3bf6b7d7e1675a1508cf66d333d43
+      native_tests_passed: 4
+      decision: ALLOW
+      checks_passed: 16
+      checks_total: 16
+      target_status_unchanged: true
+  false_allow: 0
+public_repository_audit:
+  result: passed
+  tracked_paths_after_attestation: 109
+  historical_files_with_reproducibility_paths_after_attestation: 27
+  high_confidence_credential_matches: 0
+  unsafe_or_broken_symlinks: 0
+  oversized_tracked_files: 0
+  private_data_blockers: 0
+public_artifacts:
+  readme_sha256: 793117f0677b358f45c08c8c842c173db0f3c907b2198f53901ea62cd6301ade
+  license_sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  ci_workflow_sha256: 4eb1851a9d63f826bf010dee54c5b42f76824cab931579e4a2bebb0edb0acda5
+  demo_transcript_sha256: 5b28f1b7526ef6b28bc3cda9140fb99429e0e72bd0711f457ce688141bbe69fa
+  threat_model_sha256: 80f50ca46da5994f2b49cfbbfb29d812ea28f7cff6083bee1815e62d51f42f02
+ci:
+  workflow: .github/workflows/ci.yml
+  runner: ubuntu-26.04
+  python: "3.12"
+  secrets_required: false
+  syntax_and_release_command_checks: passed
+  equivalent_local_commands: passed
+  hosted_run: not_run_no_public_repository
+constraints:
+  github_repository_created: false
+  pushed: false
+  pypi_published: false
+  release_created: false
+  v0_1_0_tag_created: false
+limitations:
+  - Attached execution attestation supports named conda environments only.
+  - The execution runner is not a sandbox and uses the invoking user's permissions.
+  - Receipts and evaluator identities are content-addressed but not cryptographically signed.
+  - Environment inventories do not guarantee bit-for-bit reproducibility.
+  - JUnit is the only gate-eligible test-result representation.
+  - GitHub's Ubuntu 26.04 hosted runner is in public preview and has not run for this unhosted repository.
+  - An independent security and public-diff review remains a pre-publication hold point.

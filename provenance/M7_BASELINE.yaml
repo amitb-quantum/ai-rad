@@ -1,0 +1,54 @@
+schema_version: "1.0"
+milestone: M7
+record_type: public-release-candidate-baseline
+recorded_date: "2026-08-22"
+platform:
+  distribution: Ubuntu
+  release: "26.04"
+  architecture: x86_64
+repository:
+  path: /home/manager/ai-rad
+  commit: efdbf1051cf1f0499a162953373c0c2d3eb00d0b
+  worktree_clean: true
+environment:
+  conda_environment: ai-rad
+  python_executable: /home/manager/miniforge3/envs/ai-rad/bin/python
+  python_version: 3.12.14
+verification:
+  test_suite:
+    command: /home/manager/miniforge3/envs/ai-rad/bin/python -m pytest
+    result: pass
+    tests_passed: 59
+    warnings_policy: error
+    coverage_percent: 84.63
+  bytecode_compile:
+    command: /home/manager/miniforge3/envs/ai-rad/bin/python -m compileall -q src tests scripts
+    result: pass
+  wheel:
+    filename: ai_rad-0.1.0-py3-none-any.whl
+    sha256: 055970857ccb3303eda49bafa5f9d113b9c280296e9c66c97262b2a99d2fbbd9
+    packaged_file_count: 28
+    packaged_uncompressed_bytes: 158828
+    schemas_included: 7
+    templates_included: 7
+  attached_project_gates:
+    - target: flexkv-real
+      decision: ALLOW
+      checks_passed: 16
+      checks_total: 16
+    - target: flexkv-scratch
+      decision: ALLOW
+      checks_passed: 16
+      checks_total: 16
+    - target: tnbench-real
+      decision: ALLOW
+      checks_passed: 16
+      checks_total: 16
+    - target: tnbench-scratch
+      decision: ALLOW
+      checks_passed: 16
+      checks_total: 16
+scope_note: >-
+  This record freezes the inherited M6 state before public-release-candidate
+  changes. It is evidence of local reproduction, not a published release,
+  signed attestation, or third-party certification.

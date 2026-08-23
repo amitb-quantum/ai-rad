@@ -1,8 +1,14 @@
 # AI-RAD
 
-**An evidence-driven development assurance framework for serious AI-assisted software.**
+**An evidence-driven development assurance framework for serious AI-assisted software development.**
 
 > **The code may be vibe-coded. The release is not.**
+
+[![CI](https://github.com/amitb-quantum/ai-rad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/amitb-quantum/ai-rad/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/version-v0.1.0-green)](https://github.com/amitb-quantum/ai-rad/tree/v0.1.0)
+[![Python](https://img.shields.io/badge/Python-3.12-blue)](pyproject.toml)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
+[![Release Gate](https://img.shields.io/badge/Release%20Gate-Fail--Closed-critical)](docs/ASSURANCE_INVARIANTS.md)
 
 AI-RAD starts from a simple premise: **vibe coding is not the problem**.
 
@@ -130,6 +136,53 @@ The core lifecycle is:
 ```text
 intent -> prototype -> discovery -> specification -> implementation -> evidence -> release gate
 ```
+
+## Attach an existing project
+
+AI-RAD can wrap an existing Git repository without moving its source, changing its directory layout, or installing AI-RAD into the target project's environment.
+
+A typical attached-project flow starts like this:
+
+```bash
+# From the AI-RAD environment
+airad attach /path/to/repository --conda-env project-env --name my-app
+
+airad attached
+airad status my-app
+
+# Review the generated source classification before approving it.
+airad approve-scope my-app
+airad snapshot my-app
+
+# Record an existing project requirement honestly as baseline provenance.
+airad baseline-requirement my-app \
+  "The verifier MUST reject an invalid result." \
+  --class reliability \
+  --severity critical \
+  --verification "Run the repository-native negative test."
+
+airad verify-requirement BR-001 --project my-app
+airad freeze-spec --project my-app
+
+# After native validation/evidence capture:
+airad gate my-app
+```
+
+For receipt-bound execution and JUnit import, see [attached projects](docs/ATTACHED_PROJECTS.md) and [execution attestation](docs/EXECUTION_ATTESTATION.md). AI-RAD deliberately keeps the target repository and target runtime separate from its own assurance state.
+
+### Reading the result
+
+AI-RAD reports the individual checks first and then the overall production gate:
+
+| Result | Meaning |
+| --- | --- |
+| `PASS` | A specific required assurance check is satisfied. |
+| `FAIL` | A specific required assurance condition is violated. |
+| `UNABLE_TO_EVALUATE` | AI-RAD cannot establish a decision-critical fact; uncertainty fails closed. |
+| `PRODUCTION GATE: ALLOW` | All required conditions for the declared governed state are satisfied. |
+| `PRODUCTION GATE: DENY` | At least one required condition failed or could not be established. |
+
+An `ALLOW` is intentionally bounded. It applies to the approved governed source, requirements, specification, execution/evidence context, evaluator, and repository policy that were actually evaluated. It is not a claim that every possible behavior of the software is correct.
 
 ## AI-RAD and CI/CD
 

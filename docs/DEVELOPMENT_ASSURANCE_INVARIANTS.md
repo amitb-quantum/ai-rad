@@ -50,6 +50,19 @@ These are decision rules, not coverage targets. Unless stated otherwise, ambigui
 - **EXE-INV-011 — Before/after stability:** Source, repository, and environment identities must remain stable across a successful execution.
 - **EXE-INV-012 — Stable inputs, unique events:** Equal decision inputs have equal input identity; distinct executions retain unique exact event receipts.
 
+## Cross-project generalization invariants
+
+- **GEN-INV-001 — Layout independence:** Attached adjudication cannot depend on FlexKV-specific paths, names, package layout, or pytest invocation.
+- **GEN-INV-002 — Runtime failure:** Target runtime resolution failure is `UNABLE_TO_EVALUATE`, never `ALLOW`.
+- **GEN-INV-003 — Runtime non-contamination:** A runner or target adapter cannot install, upgrade, or otherwise alter the target runtime merely to evaluate it.
+- **GEN-INV-004 — Project-specific classification:** A new decision-critical path outside approved exact classification fails closed.
+- **GEN-INV-005 — Cross-project isolation:** A receipt, environment attestation, scope, specification, or evidence record for project A cannot authorize project B.
+- **GEN-INV-006 — Relocation compatibility:** Relocation is explicit, preserves stable origin identity, and makes path-bound prior execution evidence stale.
+- **GEN-INV-007 — Adapter monotonicity:** A target-specific result adapter may translate native outcomes but cannot waive global source, environment, policy, artifact, exit, or evaluator checks.
+- **GEN-INV-008 — Native assurance coexistence:** AI-RAD references and integrity-binds native design/evidence artifacts without replacing their domain labels or inflating their claims.
+- **GEN-INV-009 — Pinned dependency state:** A project-specific pinned submodule is part of governed state; a dirty, missing, or mismatched checkout denies.
+- **GEN-INV-010 — Deterministic native validation:** A bounded native verifier that rewrites a committed derived artifact may pass only when before/after bytes and repository semantics are unchanged.
+
 ## Deterministic semantics
 
 Decision-relevant semantics are the gate decision, ordered check names, pass/fail values and details, hashes, sizes, imported totals, stable IDs, and snapshot membership. Event timestamps and the current Git commit identifier may vary without changing adjudication. Unknown fields receive no permissive meaning.
@@ -68,3 +81,15 @@ Core and attachment mappings remain the M3/M4 tests documented in Git history. M
 - EXE-INV-012: `test_repeated_identical_execution_has_stable_input_identity_and_unique_receipts`
 
 The external 12-scenario FlexKV matrix in `M5_PILOT_SCENARIOS.json` independently exercises all EXE invariants.
+
+M6 adds cross-project evidence in `M6_PILOT_SCENARIOS.json`:
+
+- GEN-INV-001/007: clean tnbench native-command baseline and four adapter-produced cases
+- GEN-INV-002: `missing native environment`
+- GEN-INV-003/010: bounded real/scratch adapter non-mutation checks
+- GEN-INV-004: `unknown tracked implementation file`, `unknown untracked file`
+- GEN-INV-005: distinct FlexKV and tnbench project IDs, states, receipts, and simultaneous final gates
+- GEN-INV-006: `explicit repository relocation`
+- GEN-INV-008: content-bound tnbench analysis, upstream pin, and claim-boundary evidence
+- GEN-INV-009: `dirty pinned QAT submodule`
+- INV-012: `repeated unchanged evaluation`

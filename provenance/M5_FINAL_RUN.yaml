@@ -1,0 +1,73 @@
+milestone: M5
+title: Execution Attestation and Repository Policy
+adjudication: PASS_WITH_LIMITATIONS
+platform:
+  distribution: Ubuntu-26.04
+  pretty_name: Ubuntu 26.04 LTS
+  version_id: "26.04"
+  ai_rad_environment: ai-rad
+  ai_rad_python: 3.12.14
+source:
+  m4_baseline_sha: e75487e2488de3a2687fa36ba4dc3daf394e6355
+  m5_baseline_commit: 2919f5296ee83fcfe4a1861fd6b949111b6256b2
+  implementation_commit: 7f5395d29038c1386f1cdb852fc9f18460f6195b
+  receipt_semantics_commit: 0467b063e21a9f729317ea28493501414d108e9f
+  tested_documented_source_commit: 26604bc
+verification:
+  pytest:
+    command: /home/manager/miniforge3/envs/ai-rad/bin/python -m pytest -W error --cov=airad --cov-report=term-missing --cov-fail-under=80
+    passed: 59
+    failed: 0
+    duration_seconds: 164.70
+    coverage_percent: 84.63
+    warnings_as_errors: passed
+  bytecode: passed
+  wheel:
+    filename: ai_rad-0.1.0-py3-none-any.whl
+    sha256: 5ab3b2322d071054b133ca2a4285d8d9bbbe7936ae7dd381886ec3fcd8d27b30
+    modules_include_execution: true
+    schema_count: 7
+    template_count: 7
+flexkv:
+  stable_id: flex-kv-bc258de644cf
+  target_environment: flexkv
+  target_commit: 68056872e0c9004a005e539b4fb24c6d597242d4
+  approved_scope_sha256: d2797f375442eda2adb6230791a5987e6a8421a598ded70c1beb4325bf600cc2
+  governed_snapshot_sha256: 2cd4b209d875e4ceb23f510df5ce1f80a38240ace3c8f98ae4bec8515197d164
+  environment_attestation_sha256: 3593b3af6a096bac343cf4b3f89c6ced00eed6cc6f6caed49aed66792ec5740f
+  environment_inventory_packages: 144
+  real_receipt_sha256: 7c30e6f3e4258116444e3f2e727b021d751078c9e2fe64d060613a23ef9ea27d
+  scratch_receipt_sha256: 0d3bd5e714ab2d0ebacfb02e109247165429f33cab8b36966391c67d0099183f
+  real_gate:
+    decision: ALLOW
+    checks_passed: 16
+    checks_failed: 0
+    reviewed_untracked_exceptions: 4
+  scratch_gate:
+    decision: ALLOW
+    checks_passed: 16
+    checks_failed: 0
+  scenario_matrix:
+    scenarios: 12
+    false_allow: 0
+    false_deny: 0
+    semantic_mismatch: 0
+non_mutation:
+  real_target_tracked_diff: empty
+  real_target_index_diff: empty
+  real_target_untracked_paths_preserved: 4
+  scratch_target_status: clean
+  ai_rad_status_before_closeout: clean
+constraints:
+  ubuntu_24_used: false
+  cross_environment_install: false
+  target_source_modified: false
+  pushed: false
+  tagged: false
+  released: false
+limitations:
+  - Environment inventory is semantic provenance, not a bit-identical image, signature, or SBOM.
+  - Ambient services, drivers, hardware, network dependencies, and most environment variables are only partially represented.
+  - Execution capture is intentionally limited to conda-run argument vectors.
+  - Receipt integrity proves execution context and artifact identity, not test adequacy.
+recommended_m6: Pilot a second heterogeneous attached repository and challenge runner portability, real submodules, and externally signed receipts.

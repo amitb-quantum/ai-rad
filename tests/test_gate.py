@@ -1,5 +1,9 @@
 import json
+import os
 from pathlib import Path
+import threading
+
+import pytest
 
 from airad.evidence import import_junit_results, record_acceptance_result, record_test_results, verify_requirement
 from airad.gate import bind_release_artifact, evaluate_gate, freeze_spec
@@ -35,6 +39,10 @@ def _add_passing_evidence(root: Path) -> None:
     (root / "dist").mkdir()
     (root / "dist/demo.whl").write_bytes(b"deterministic release artifact\n")
     bind_release_artifact(root, "dist/demo.whl")
+
+
+def _blockers(result: dict) -> list[str]:
+    return [check["name"] for check in result["checks"] if not check["passed"]]
 
 
 def test_gate_denies_new_project_and_writes_both_reports(tmp_path: Path) -> None:
@@ -145,6 +153,21 @@ def test_manual_totals_cannot_produce_allow(tmp_path: Path) -> None:
     )["detail"]
 
 
+def test_manual_totals_alone_deny_an_otherwise_complete_release(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    freeze_spec(root)
+    (root / "06_evidence/pytest.xml").write_text("<testsuite tests='5' failures='0'/>")
+    (root / "06_evidence/TEST-BR-001.md").write_text("Observed expected behavior.")
+    record_test_results(root, 5, 0, 0, 0, "pytest", "06_evidence/pytest.xml")
+    record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md", True)
+    (root / "dist").mkdir()
+    (root / "dist/demo.whl").write_bytes(b"deterministic release artifact\n")
+    bind_release_artifact(root, "dist/demo.whl")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["test_results"]
+
+
 def test_governed_source_change_after_capture_denies(tmp_path: Path) -> None:
     root = _project_with_requirement(tmp_path, severity="high")
     _add_passing_evidence(root)
@@ -219,6 +242,15 @@ def test_deleted_release_artifact_denies(tmp_path: Path) -> None:
     assert "not an existing file" in check["detail"]
 
 
+def test_a_missing_release_binding_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    (root / "07_release/RELEASE_ARTIFACT_BINDING.json").unlink()
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["release_artifact_binding"]
+
+
 def test_changed_evidence_state_after_release_binding_denies(tmp_path: Path) -> None:
     root = _project_with_requirement(tmp_path, severity="high")
     _add_passing_evidence(root)
@@ -290,3 +322,109 @@ def test_partial_canonical_state_denies_and_valid_restore_recovers(tmp_path: Pat
     assert evaluate_gate(root, write=False)["decision"] == "DENY"
     requirements.write_text(valid)
     assert evaluate_gate(root, write=False)["decision"] == "ALLOW"
+
+
+# Each test below starts from a release that would be allowed and breaks one thing, so that exactly one check denies.
+
+
+def _edit_record_and_rebind(root: Path, record: str, remove: tuple[str, ...] = (), **changes: str) -> None:
+    """Edit EVIDENCE.json by hand, then bind the release again so that the edit itself goes unnoticed."""
+    evidence_path = root / "06_evidence/EVIDENCE.json"
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    target = evidence["test_results"] if record == "test_results" else evidence["acceptance_results"][-1]
+    for key in remove:
+        del target[key]
+    target.update(changes)
+    evidence_path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    bind_release_artifact(root, "dist/demo.whl")
+
+
+def _change_spec_and_refreeze(root: Path) -> None:
+    product = root / "03_spec/PRODUCT_SPEC.md"
+    product.write_text(product.read_text() + "\nA promise added after the evidence was recorded.\n")
+    freeze_spec(root)
+
+
+def _release_with_relabelled_manual_totals(tmp_path: Path, results_file: str) -> Path:
+    """Type in 5 passing tests, then edit the record to claim that the JUnit importer produced it."""
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    (root / "06_evidence/pytest.xml").write_text(results_file)
+    record_test_results(root, 5, 0, 0, 0, "pytest", "06_evidence/pytest.xml")
+    _edit_record_and_rebind(root, "test_results", importer="junit")
+    return root
+
+
+def test_acceptance_for_an_older_spec_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    _change_spec_and_refreeze(root)
+    import_junit_results(root, "06_evidence/pytest.xml", "pytest")
+    bind_release_artifact(root, "dist/demo.whl")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["evidence_completeness"]
+
+
+def test_test_results_for_an_older_spec_alone_deny(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    _change_spec_and_refreeze(root)
+    record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md", True)
+    bind_release_artifact(root, "dist/demo.whl")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["test_results"]
+
+
+def test_a_release_without_governed_source_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    (root / "04_implementation/example.py").unlink()
+    (root / "05_tests/test_example.py").unlink()
+    _add_passing_evidence(root)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["evaluated_source_binding"]
+
+
+@pytest.mark.parametrize("missing", [("source_sha256", "source_bytes"), ("spec_freeze_sha256",)])
+@pytest.mark.parametrize(
+    ("record", "check"), [("test_results", "test_results"), ("acceptance_results", "evidence_completeness")]
+)
+def test_evidence_without_a_recorded_hash_alone_denies(
+    tmp_path: Path, record: str, check: str, missing: tuple[str, ...]
+) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    _edit_record_and_rebind(root, record, remove=missing)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == [check]
+
+
+def test_an_unreadable_results_file_alone_denies(tmp_path: Path) -> None:
+    root = _release_with_relabelled_manual_totals(tmp_path, "not JUnit XML")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["test_results"]
+
+
+def test_totals_that_hide_a_junit_failure_alone_deny(tmp_path: Path) -> None:
+    root = _release_with_relabelled_manual_totals(tmp_path, "<testsuite tests='5' failures='1'/>")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["test_results"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="this platform has no named pipes")
+def test_evidence_that_is_not_a_regular_file_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    evidence_path = root / "06_evidence/EVIDENCE.json"
+    content = evidence_path.read_bytes()
+    evidence_path.unlink()
+    os.mkfifo(evidence_path)
+    threading.Thread(target=evidence_path.write_bytes, args=(content,), daemon=True).start()
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["release_artifact_binding"]

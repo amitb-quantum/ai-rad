@@ -11,9 +11,12 @@ the first public tag.
 - the generated-project `spec_drift` check denies unless the specification freeze
   lists every required specification file, including `REQUIREMENTS.yaml`.
   Previously a file that the freeze omitted could change without a denial; and
-- malformed or unreadable project state denies with a new gate report. Previously
-  some malformed fields stopped the generated-project gate with an error, which
-  left an earlier `ALLOW` in `GATE_RESULT.json`.
+- malformed or unreadable project state denies with a new gate report, for both
+  generated and attached projects. Previously some malformed fields stopped the
+  gate with an error, which left an earlier `ALLOW` in `GATE_RESULT.json`;
+- an invalid attached-project manifest also replaces `RELEASE_REPORT.md`, which
+  previously kept its earlier decision; and
+- an attached-project manifest is invalid unless its project name and root are text.
 
 ## [0.1.1] - Unreleased
 

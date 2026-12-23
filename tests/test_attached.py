@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from git import Actor, Repo
@@ -14,12 +15,14 @@ from airad.execution import (
     review_untracked_exception,
 )
 from airad.attached import (
+    AttachedCheck,
     AttachedProjectError,
     INTENT_SECTIONS,
     VALUE_SECTIONS,
     add_baseline_requirement,
     approve_scope,
     attach_project,
+    attached_status,
     evaluate_attached_gate,
     freeze_attached_spec,
     import_attached_junit,
@@ -235,6 +238,145 @@ def test_malformed_manifest_and_unavailable_root_fail_closed(tmp_path: Path) -> 
     unavailable = evaluate_attached_gate(project, state, write=False)
     assert unavailable["decision"] == "DENY"
     assert next(check for check in unavailable["checks"] if check["name"] == "target_git_cleanliness")["status"] == "FAIL"
+
+
+@pytest.fixture(scope="module")
+def shared_project(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str, Path]:
+    """One allowed project for many tests, because preparing it is slow. Each test must restore what it changes."""
+    _, state, project = _prepared(tmp_path_factory.mktemp("shared"))
+    control, _ = _manifest(state, project)
+    return state, project, control
+
+
+@pytest.fixture
+def without_conda(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the two slow checks that start conda. Other tests cover them."""
+    monkeypatch.setattr("airad.attached._runtime_check", lambda manifest: AttachedCheck("target_runtime", "PASS", "stub"))
+    monkeypatch.setattr("airad.execution.validate_bound_execution", lambda *arguments: ("PASS", "stub"))
+
+
+def _decisions(control: Path) -> tuple[str, bool]:
+    result = json.loads((control / "adjudications/GATE_RESULT.json").read_text(encoding="utf-8"))
+    report = (control / "adjudications/RELEASE_REPORT.md").read_text(encoding="utf-8")
+    return result["decision"], f"## Production Gate: {result['decision']}" in report
+
+
+@pytest.mark.parametrize(
+    ("relative", "old", "new", "check"),
+    [
+        ("requirements/ACCEPTANCE_CRITERIA.yaml", b"requirement_ids:", b"requirement_ids: null\n  other:", "requirements_validity"),
+        ("requirements/ACCEPTANCE_CRITERIA.yaml", b"id: TEST-BR-001", b"id: [TEST-BR-001]", "requirements_validity"),
+        ("requirements/ACCEPTANCE_CRITERIA.yaml", b"id: TEST-BR-001", b"id: 2026-13-45", "requirements_validity"),
+        ("requirements/ACCEPTANCE_CRITERIA.yaml", b"id: TEST-BR-001", b'id: "\\ud800"', "requirements_validity"),
+        ("requirements/ACCEPTANCE_CRITERIA.yaml", b"criteria:", b"criteria: [junk]\nother:", "acceptance_evidence"),
+        ("requirements/REQUIREMENTS.yaml", b"requirements:", b"requirements: [junk]\nother:", "unresolved_critical_requirements"),
+        ("requirements/REQUIREMENTS.yaml", b"requirements:", b"requirements: null\nother:", "unresolved_critical_requirements"),
+        ("intent/INTENT.md", b"#", b"\xff#", "intent_completeness"),
+        ("evidence/EVIDENCE.json", b"{", b"\xff{", "evidence_validity"),
+        ("evidence/EVIDENCE.json", b"{", b"[" * 200_000, "evidence_validity"),
+        ("evidence/EVIDENCE.json", None, b"[]", "evidence_validity"),
+        ("evidence/EVIDENCE.json", b'"source": "evidence/', b'"source": "\\u0000evidence/', "test_evidence"),
+        ("evidence/EVIDENCE.json", b'"criterion_id": "TEST-BR-001"', b'"criterion_id": []', "acceptance_evidence"),
+        ("evidence/EVIDENCE.json", b'"acceptance_results": [', b'"acceptance_results": null, "other": [', "acceptance_evidence"),
+        ("manifest.yaml", b"governed_paths:\n", b"governed_paths:\n  - 2026-01-01\n", "approved_governed_scope"),
+        ("manifest.yaml", b"approved_scope_sha256: ", b"approved_scope_sha256: 2026-01-01\n  other: ", "approved_governed_scope"),
+        ("manifest.yaml", b"runtime:", b"runtime: null\nother:", "manifest_validity"),
+        ("manifest.yaml", b"project:", b"project: null\nother:", "manifest_validity"),
+        ("manifest.yaml", b"name: demo", b"name: [demo]", "manifest_validity"),
+        ("manifest.yaml", b"source:", b"source: null\nother:", "manifest_validity"),
+    ],
+    ids=[
+        "blank-field", "list-as-id", "impossible-date", "broken-unicode", "criterion-not-a-mapping", "requirement-not-a-mapping",
+        "no-requirement-list", "intent-not-utf-8", "evidence-not-utf-8", "nested-too-deeply", "evidence-is-a-list",
+        "null-byte-in-path", "list-as-criterion", "no-acceptance-list", "date-in-scope", "date-as-hash",
+        "no-runtime", "no-project", "name-is-a-list", "no-source",
+    ],
+)
+def test_malformed_attached_state_denies_and_replaces_an_earlier_allow(
+    shared_project: tuple[Path, str, Path], without_conda: None,
+    relative: str, old: bytes | None, new: bytes, check: str,
+) -> None:
+    state, project, control = shared_project
+    assert evaluate_attached_gate(project, state)["decision"] == "ALLOW"
+    assert _decisions(control) == ("ALLOW", True)
+    path = control / relative
+    content = path.read_bytes()
+    try:
+        if old is not None:
+            assert old in content
+        path.write_bytes(new if old is None else content.replace(old, new, 1))
+        result = evaluate_attached_gate(project, state)
+        assert attached_status(project, state)["decision"] == "DENY"
+    finally:
+        path.write_bytes(content)
+    assert result["decision"] == "DENY"
+    assert check in [item["name"] for item in result["checks"] if item["status"] != "PASS"]
+    assert _decisions(control) == ("DENY", True)
+
+
+def test_malformed_runtime_name_denies(shared_project: tuple[Path, str, Path]) -> None:
+    state, project, control = shared_project
+    path = control / "manifest.yaml"
+    content = path.read_bytes()
+    try:
+        manifest = yaml.safe_load(content)
+        manifest["runtime"]["environment"] = ["ai-rad"]
+        path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+        result = evaluate_attached_gate(project, state)
+    finally:
+        path.write_bytes(content)
+    assert result["decision"] == "DENY"
+    assert next(item for item in result["checks"] if item["name"] == "target_runtime")["status"] != "PASS"
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs file permissions that apply")
+def test_an_unreadable_attached_freeze_denies(shared_project: tuple[Path, str, Path], without_conda: None) -> None:
+    state, project, control = shared_project
+    assert evaluate_attached_gate(project, state)["decision"] == "ALLOW"
+    freeze_path = control / "freezes/SPEC_FREEZE.json"
+    mode = freeze_path.stat().st_mode
+    freeze_path.chmod(0)
+    try:
+        result = evaluate_attached_gate(project, state)
+    finally:
+        freeze_path.chmod(mode)
+    assert result["decision"] == "DENY"
+    assert result["spec_freeze_sha256"] is None
+    assert _decisions(control) == ("DENY", True)
+
+
+@pytest.mark.parametrize(
+    ("function", "check"),
+    [("markdown_state", "intent_completeness"), ("snapshot_attached", "evaluated_source_binding")],
+)
+def test_an_attached_check_that_fails_unexpectedly_denies(
+    shared_project: tuple[Path, str, Path], without_conda: None, monkeypatch: pytest.MonkeyPatch, function: str, check: str,
+) -> None:
+    state, project, _ = shared_project
+
+    def fail(*arguments: object) -> None:
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(f"airad.attached.{function}", fail)
+    result = evaluate_attached_gate(project, state, write=False)
+    assert result["decision"] == "DENY"
+    failed = {item["name"]: item["detail"] for item in result["checks"] if item["status"] != "PASS"}
+    assert "RuntimeError: unexpected" in failed[check]
+
+
+def test_one_malformed_manifest_does_not_block_other_attached_projects(
+    shared_project: tuple[Path, str, Path], without_conda: None,
+) -> None:
+    state, project, control = shared_project
+    other = control.parent / "aaa-malformed"
+    other.mkdir()
+    try:
+        (other / "manifest.yaml").write_text("project: {name: [demo]}\nsource: null\n", encoding="utf-8")
+        assert evaluate_attached_gate(project, state, write=False)["decision"] == "ALLOW"
+        assert "aaa-malformed" in {item["id"] for item in list_attached(state)}
+    finally:
+        (other / "manifest.yaml").unlink()
+        other.rmdir()
 
 
 def test_attached_cli_complete_workflow(tmp_path: Path) -> None:

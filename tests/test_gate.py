@@ -3,7 +3,9 @@ import os
 from pathlib import Path
 import threading
 
+from git import Actor, Repo
 import pytest
+import yaml
 
 from airad.evidence import import_junit_results, record_acceptance_result, record_test_results, verify_requirement
 from airad.gate import bind_release_artifact, evaluate_gate, freeze_spec
@@ -428,3 +430,233 @@ def test_evidence_that_is_not_a_regular_file_alone_denies(tmp_path: Path) -> Non
     result = evaluate_gate(root, write=False)
     assert result["decision"] == "DENY"
     assert _blockers(result) == ["release_artifact_binding"]
+
+
+def _edit_binding(root: Path, section: str | None = None, **changes: object) -> None:
+    path = root / "07_release/RELEASE_ARTIFACT_BINDING.json"
+    binding = json.loads(path.read_text(encoding="utf-8"))
+    (binding[section] if section else binding).update(changes)
+    path.write_text(json.dumps(binding, indent=2) + "\n", encoding="utf-8")
+
+
+def _change_first_byte(path: Path) -> None:
+    content = path.read_bytes()
+    path.write_bytes(bytes([content[0] ^ 1]) + content[1:])
+
+
+def test_a_failed_acceptance_result_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    record_acceptance_result(root, "TEST-BR-001", "FAIL", "06_evidence/TEST-BR-001.md", True)
+    bind_release_artifact(root, "dist/demo.whl")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["evidence_completeness"]
+
+
+def test_a_criterion_with_an_unknown_requirement_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    path = root / "03_spec/ACCEPTANCE_CRITERIA.yaml"
+    acceptance = yaml.safe_load(path.read_text(encoding="utf-8"))
+    acceptance["criteria"][0]["requirement_ids"].append("BR-999")
+    path.write_text(yaml.safe_dump(acceptance, sort_keys=False), encoding="utf-8")
+    _add_passing_evidence(root)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["acceptance_criteria_validity"]
+
+
+@pytest.mark.parametrize("tests", ["tests='5' skipped='5'", "tests='0'"])
+def test_results_without_a_passing_test_alone_deny(tmp_path: Path, tests: str) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    (root / "06_evidence/pytest.xml").write_text(f"<testsuite {tests}/>")
+    import_junit_results(root, "06_evidence/pytest.xml", "pytest")
+    bind_release_artifact(root, "dist/demo.whl")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["test_results"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "check"),
+    [("06_evidence/TEST-BR-001.md", "evidence_completeness"), ("dist/demo.whl", "release_artifact_binding")],
+)
+def test_a_change_that_keeps_the_file_size_alone_denies(tmp_path: Path, changed: str, check: str) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    _change_first_byte(root / changed)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == [check]
+
+
+def test_a_failure_beside_an_unknown_junit_element_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    (root / "06_evidence/pytest.xml").write_text(
+        "<testsuites><testsuite tests='5' failures='1'/><summary tests='5'/></testsuites>"
+    )
+    import_junit_results(root, "06_evidence/pytest.xml", "pytest")
+    bind_release_artifact(root, "dist/demo.whl")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["test_results"]
+
+
+def test_compiled_files_do_not_count_as_governed_source(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    (root / "04_implementation/example.py").unlink()
+    (root / "05_tests/test_example.py").unlink()
+    (root / "04_implementation/example.pyc").write_bytes(b"compiled")
+    _add_passing_evidence(root)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["evaluated_source_binding"]
+
+
+def test_acceptance_from_before_a_commit_in_a_parent_repository_alone_denies(tmp_path: Path) -> None:
+    actor = Actor("AI-RAD Test", "test@example.invalid")
+    with Repo.init(tmp_path) as repo:
+        repo.index.commit("before the evidence", author=actor, committer=actor)
+        root = _project_with_requirement(tmp_path, severity="high")
+        _add_passing_evidence(root)
+        repo.index.commit("after the evidence", author=actor, committer=actor)
+    freeze_spec(root)
+    import_junit_results(root, "06_evidence/pytest.xml", "pytest")
+    bind_release_artifact(root, "dist/demo.whl")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["evidence_completeness"]
+
+
+def test_an_absolute_evidence_path_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    source = str((root / "06_evidence/TEST-BR-001.md").resolve())
+    _edit_record_and_rebind(root, "acceptance_results", source=source)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["evidence_completeness"]
+
+
+@pytest.mark.parametrize(
+    ("section", "changes"),
+    [
+        (None, {"recorded_at": " "}),
+        ("artifact", {"unexpected": "field"}),
+        ("artifact", {"bytes": float(len(b"deterministic release artifact\n"))}),
+    ],
+    ids=["blank-date", "unexpected-artifact-field", "size-is-not-an-integer"],
+)
+def test_a_malformed_release_binding_alone_denies(tmp_path: Path, section: str | None, changes: dict) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    _edit_binding(root, section, **changes)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["release_artifact_binding"]
+
+
+def _capture_evidence_for_current_freeze(root: Path) -> None:
+    import_junit_results(root, "06_evidence/pytest.xml", "pytest")
+    record_acceptance_result(root, "TEST-BR-001", "PASS", "06_evidence/TEST-BR-001.md", True)
+    bind_release_artifact(root, "dist/demo.whl")
+
+
+def test_requirements_added_after_the_freeze_alone_deny(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    requirements = root / "03_spec/REQUIREMENTS.yaml"
+    content = requirements.read_bytes()
+    requirements.unlink()
+    freeze_spec(root)
+    requirements.write_bytes(content)
+    _capture_evidence_for_current_freeze(root)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["spec_drift"]
+
+
+@pytest.mark.parametrize(
+    "omitted", ["PRODUCT_SPEC.md", "SECURITY_SPEC.md", "ACCEPTANCE_CRITERIA.yaml", "REQUIREMENTS.yaml"]
+)
+def test_a_specification_missing_from_the_freeze_alone_denies(tmp_path: Path, omitted: str) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    path = root / "03_spec/SPEC_FREEZE.json"
+    freeze = json.loads(path.read_text(encoding="utf-8"))
+    freeze["artifacts"] = [item for item in freeze["artifacts"] if item["path"] != f"03_spec/{omitted}"]
+    path.write_text(json.dumps(freeze, indent=2) + "\n", encoding="utf-8")
+    _capture_evidence_for_current_freeze(root)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["spec_drift"]
+    assert omitted in next(item for item in result["checks"] if item["name"] == "spec_drift")["detail"]
+
+
+@pytest.mark.parametrize(
+    ("relative", "old", "new"),
+    [
+        ("03_spec/ACCEPTANCE_CRITERIA.yaml", b"  requirement_ids:\n  - BR-001\n", b"  requirement_ids:\n"),
+        ("03_spec/ACCEPTANCE_CRITERIA.yaml", b"id: TEST-BR-001", b"id: [TEST-BR-001]"),
+        ("03_spec/ACCEPTANCE_CRITERIA.yaml", b"id: TEST-BR-001", b"id: 2026-13-45"),
+        ("03_spec/REQUIREMENTS.yaml", b"acceptance_test: TEST-BR-001", b"acceptance_test: {}"),
+        ("03_spec/SPEC_FREEZE.json", b'"03_spec/PRODUCT_SPEC.md"', b"null"),
+        ("06_evidence/EVIDENCE.json", b'"06_evidence/TEST-BR-001.md"', b"7"),
+        ("03_spec/SPEC_FREEZE.json", b'"03_spec/PRODUCT_SPEC.md"', b'"\\ud800"'),
+        ("06_evidence/EVIDENCE.json", b"{", b"\xff{"),
+        ("06_evidence/EVIDENCE.json", b"{", b"[" * 200_000),
+    ],
+    ids=[
+        "blank-field", "list-as-id", "impossible-date", "mapping-as-link", "null-path", "number-as-source",
+        "broken-unicode", "not-utf-8", "nested-too-deeply",
+    ],
+)
+def test_malformed_input_denies_and_replaces_an_earlier_allow(
+    tmp_path: Path, relative: str, old: bytes, new: bytes
+) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    assert evaluate_gate(root)["decision"] == "ALLOW"
+    path = root / relative
+    content = path.read_bytes()
+    assert old in content
+    path.write_bytes(content.replace(old, new, 1))
+    result = evaluate_gate(root)
+    assert result["decision"] == "DENY"
+    assert "schema_validity" in _blockers(result)
+    assert json.loads((root / "07_release/GATE_RESULT.json").read_text(encoding="utf-8"))["decision"] == "DENY"
+    assert "Production Gate: DENY" in (root / "07_release/RELEASE_REPORT.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs file permissions that apply")
+def test_an_unreadable_freeze_denies_and_replaces_an_earlier_allow(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+    assert evaluate_gate(root)["decision"] == "ALLOW"
+    freeze_path = root / "03_spec/SPEC_FREEZE.json"
+    freeze_path.chmod(0)
+    try:
+        result = evaluate_gate(root)
+    finally:
+        freeze_path.chmod(0o644)
+    assert result["decision"] == "DENY"
+    assert result["spec_freeze_sha256"] is None
+    assert json.loads((root / "07_release/GATE_RESULT.json").read_text(encoding="utf-8"))["decision"] == "DENY"
+
+
+def test_a_check_that_fails_unexpectedly_alone_denies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    _add_passing_evidence(root)
+
+    def fail(requirements: object) -> None:
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr("airad.gate._critical_check", fail)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["unresolved_critical_requirements"]
+    assert "RuntimeError: unexpected" in next(
+        item for item in result["checks"] if item["name"] == "unresolved_critical_requirements"
+    )["detail"]

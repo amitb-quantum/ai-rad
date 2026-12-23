@@ -4,6 +4,17 @@ All notable changes to AI-RAD are documented here. The format follows Keep a
 Changelog principles, and the project intends to use Semantic Versioning after
 the first public tag.
 
+## [Unreleased]
+
+### Security
+
+- the generated-project `spec_drift` check denies unless the specification freeze
+  lists every required specification file, including `REQUIREMENTS.yaml`.
+  Previously a file that the freeze omitted could change without a denial; and
+- malformed or unreadable project state denies with a new gate report. Previously
+  some malformed fields stopped the generated-project gate with an error, which
+  left an earlier `ALLOW` in `GATE_RESULT.json`.
+
 ## [0.1.1] - Unreleased
 
 ### Added

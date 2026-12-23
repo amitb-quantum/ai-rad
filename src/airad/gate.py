@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from git import InvalidGitRepositoryError, NoSuchPathError, Repo
 from jsonschema import Draft202012Validator
@@ -27,6 +27,7 @@ BASE_SPEC_PATHS = (
     "03_spec/SECURITY_SPEC.md",
     "03_spec/ACCEPTANCE_CRITERIA.yaml",
 )
+REQUIREMENTS_PATH = "03_spec/REQUIREMENTS.yaml"
 
 
 class GateError(ValueError):
@@ -72,22 +73,21 @@ def _git_commit(root: Path) -> str | None:
 def _read_json(path: Path) -> Any | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):  # Includes invalid JSON and invalid UTF-8.
         return None
 
 
 def _read_yaml(path: Path) -> Any | None:
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
+    except (OSError, ValueError, RecursionError, yaml.YAMLError):  # Includes invalid UTF-8 and impossible dates.
         return None
 
 
 def freeze_spec(root: Path) -> dict[str, Any]:
     artifact_paths = list(BASE_SPEC_PATHS)
-    requirements = root / "03_spec/REQUIREMENTS.yaml"
-    if requirements.is_file():
-        artifact_paths.append("03_spec/REQUIREMENTS.yaml")
+    if (root / REQUIREMENTS_PATH).is_file():
+        artifact_paths.append(REQUIREMENTS_PATH)
     missing = [relative for relative in artifact_paths if not (root / relative).is_file()]
     if missing:
         raise GateError(f"cannot freeze; missing specification artifacts: {', '.join(missing)}")
@@ -431,7 +431,9 @@ def _drift_check(root: Path, freeze: Any) -> GateCheck:
         return GateCheck("spec_drift", False, "valid spec freeze is missing")
     if not all(isinstance(item, dict) for item in freeze["artifacts"]):
         return GateCheck("spec_drift", False, "spec freeze artifacts are malformed")
-    drift: list[str] = []
+    # A release needs all of these, so each must be frozen: a file that the freeze omits could change unnoticed.
+    frozen = [item.get("path") for item in freeze["artifacts"]]
+    drift = [f"{relative} is not in the freeze" for relative in (*BASE_SPEC_PATHS, REQUIREMENTS_PATH) if relative not in frozen]
     for artifact in freeze["artifacts"]:
         path = root / artifact.get("path", "")
         if not path.is_file():
@@ -441,21 +443,36 @@ def _drift_check(root: Path, freeze: Any) -> GateCheck:
     return GateCheck("spec_drift", not drift, "; ".join(drift) if drift else "no drift from frozen specification")
 
 
+def _readable_sha256(path: Path) -> str | None:
+    try:
+        return sha256_file(path) if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _run_check(name: str, check: Callable[..., GateCheck], *arguments: Any) -> GateCheck:
+    """Run one check. If it cannot be evaluated, it denies the release instead of stopping the gate."""
+    try:
+        return check(*arguments)
+    except Exception as exc:
+        return GateCheck(name, False, f"check could not be evaluated: {type(exc).__name__}: {exc}")
+
+
 def evaluate_gate(root: Path, write: bool = True) -> dict[str, Any]:
     acceptance = _read_yaml(root / "03_spec/ACCEPTANCE_CRITERIA.yaml")
-    requirements = _read_yaml(root / "03_spec/REQUIREMENTS.yaml")
+    requirements = _read_yaml(root / REQUIREMENTS_PATH)
     evidence = _read_json(root / "06_evidence/EVIDENCE.json")
     freeze = _read_json(root / "03_spec/SPEC_FREEZE.json")
     checks = [
-        _artifact_check(root, requirements),
-        _schema_check(acceptance, requirements, evidence, freeze),
-        _acceptance_check(acceptance, requirements),
-        _test_check(root, evidence),
-        _source_snapshot_check(root, evidence),
-        _release_artifact_check(root),
-        _critical_check(requirements),
-        _evidence_check(root, acceptance, evidence),
-        _drift_check(root, freeze),
+        _run_check("required_artifact_completeness", _artifact_check, root, requirements),
+        _run_check("schema_validity", _schema_check, acceptance, requirements, evidence, freeze),
+        _run_check("acceptance_criteria_validity", _acceptance_check, acceptance, requirements),
+        _run_check("test_results", _test_check, root, evidence),
+        _run_check("evaluated_source_binding", _source_snapshot_check, root, evidence),
+        _run_check("release_artifact_binding", _release_artifact_check, root),
+        _run_check("unresolved_critical_requirements", _critical_check, requirements),
+        _run_check("evidence_completeness", _evidence_check, root, acceptance, evidence),
+        _run_check("spec_drift", _drift_check, root, freeze),
     ]
     decision = "ALLOW" if all(check.passed for check in checks) else "DENY"
     result = {
@@ -464,7 +481,7 @@ def evaluate_gate(root: Path, write: bool = True) -> dict[str, Any]:
         "decision": decision,
         "fail_closed": True,
         "git_commit": _git_commit(root),
-        "spec_freeze_sha256": sha256_file(root / "03_spec/SPEC_FREEZE.json") if (root / "03_spec/SPEC_FREEZE.json").is_file() else None,
+        "spec_freeze_sha256": _readable_sha256(root / "03_spec/SPEC_FREEZE.json"),
         "checks": [asdict(check) for check in checks],
     }
     schema_errors = _validation_errors(result, "gate-result.schema.json")
@@ -481,5 +498,5 @@ def evaluate_gate(root: Path, write: bool = True) -> dict[str, Any]:
         for check in checks:
             lines.append(f"- **{'PASS' if check.passed else 'FAIL'} — {check.name}:** {check.detail}")
         lines.extend(["", f"## Production Gate: {decision}", ""])
-        atomic_write_text(release / "RELEASE_REPORT.md", "\n".join(lines))
+        atomic_write_text(release / "RELEASE_REPORT.md", "\n".join(lines), errors="backslashreplace")
     return result

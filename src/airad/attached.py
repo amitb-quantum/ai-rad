@@ -742,6 +742,7 @@ def _requirements_state(control: Path) -> tuple[Any, Any, list[str]]:
         failures.append("requirement IDs are not unique")
     if len(criterion_ids) != len(set(criterion_ids)):
         failures.append("acceptance criterion IDs are not unique")
+    listed = {item.get("id"): item.get("requirement_ids") or [] for item in criteria}
     for item in records:
         if item.get("origin") not in {"baseline", "discovery"}:
             failures.append(f"{item.get('id')} has unknown origin")
@@ -749,8 +750,12 @@ def _requirements_state(control: Path) -> tuple[Any, Any, list[str]]:
             failures.append(f"{item.get('id')} has invalid class or severity")
         if item.get("acceptance_test") not in set(criterion_ids):
             failures.append(f"{item.get('id')} links an unknown acceptance criterion")
+        elif item.get("id") not in listed[item.get("acceptance_test")]:
+            failures.append(f"{item.get('id')} names {item.get('acceptance_test')}, which does not list it")
     for item in criteria:
-        if not item.get("verification") or not set(item.get("requirement_ids", [])) <= set(requirement_ids):
+        if not isinstance(item.get("requirement_ids"), list) or not item["requirement_ids"]:
+            failures.append(f"{item.get('id')} lists no requirements")
+        elif not item.get("verification") or not set(item["requirement_ids"]) <= set(requirement_ids):
             failures.append(f"{item.get('id')} has invalid verification or requirement links")
     return requirements, acceptance, failures
 

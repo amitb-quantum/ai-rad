@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import threading
+from typing import Callable
 
 from git import Actor, Repo
 import pytest
@@ -660,3 +661,56 @@ def test_a_check_that_fails_unexpectedly_alone_denies(tmp_path: Path, monkeypatc
     assert "RuntimeError: unexpected" in next(
         item for item in result["checks"] if item["name"] == "unresolved_critical_requirements"
     )["detail"]
+
+
+def _edit_specification(root: Path, name: str, change: Callable[[dict], None]) -> None:
+    path = root / "03_spec" / name
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    change(document)
+    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+
+def test_a_critical_requirement_that_its_test_does_not_cover_alone_denies(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path)
+    record_discovery(root, "The system MUST also refuse strangers.", "security", "critical")
+    promote_discovery(root, "DISC-002", "Try it as a stranger.")
+    verify_requirement(root, "BR-001")
+    verify_requirement(root, "BR-002")
+    _edit_specification(root, "REQUIREMENTS.yaml", lambda value: value["requirements"][1].update(acceptance_test="TEST-BR-001"))
+    _edit_specification(root, "ACCEPTANCE_CRITERIA.yaml", lambda value: value["criteria"].pop())
+    _add_passing_evidence(root)
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["acceptance_criteria_validity"]
+    detail = next(item for item in result["checks"] if item["name"] == "acceptance_criteria_validity")["detail"]
+    assert detail == "BR-002 names TEST-BR-001, which does not list it"
+
+
+def test_one_test_may_cover_two_requirements_that_it_lists(tmp_path: Path) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    record_discovery(root, "The system MUST also refuse strangers.", "security", "high")
+    promote_discovery(root, "DISC-002", "Try it as a stranger.")
+
+    def share(value: dict) -> None:
+        value["criteria"].pop()
+        value["criteria"][0]["requirement_ids"].append("BR-002")
+
+    _edit_specification(root, "REQUIREMENTS.yaml", lambda value: value["requirements"][1].update(acceptance_test="TEST-BR-001"))
+    _edit_specification(root, "ACCEPTANCE_CRITERIA.yaml", share)
+    _add_passing_evidence(root)
+    assert evaluate_gate(root, write=False)["decision"] == "ALLOW"
+
+
+@pytest.mark.parametrize("extra", [{"requirement_ids": []}, {"requirement_ids": None}, {}], ids=["empty", "blank", "missing"])
+def test_a_criterion_that_covers_no_requirement_denies(tmp_path: Path, extra: dict) -> None:
+    root = _project_with_requirement(tmp_path, severity="high")
+    criterion = {"id": "TEST-BR-002", "statement": "Covers nothing.", "verification": "None.", **extra}
+    _edit_specification(root, "ACCEPTANCE_CRITERIA.yaml", lambda value: value["criteria"].append(criterion))
+    _add_passing_evidence(root)
+    record_acceptance_result(root, "TEST-BR-002", "PASS", "06_evidence/TEST-BR-001.md", True)
+    bind_release_artifact(root, "dist/demo.whl")
+    result = evaluate_gate(root, write=False)
+    assert result["decision"] == "DENY"
+    assert _blockers(result) == ["required_artifact_completeness", "schema_validity", "acceptance_criteria_validity"]
+    detail = next(item for item in result["checks"] if item["name"] == "acceptance_criteria_validity")["detail"]
+    assert detail == "TEST-BR-002 lists no requirements"

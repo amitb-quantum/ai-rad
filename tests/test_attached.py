@@ -1,6 +1,8 @@
+import hashlib
 import json
 import os
 from pathlib import Path
+from typing import Callable
 
 from git import Actor, Repo
 import pytest
@@ -312,6 +314,68 @@ def test_malformed_attached_state_denies_and_replaces_an_earlier_allow(
     assert result["decision"] == "DENY"
     assert check in [item["name"] for item in result["checks"] if item["status"] != "PASS"]
     assert _decisions(control) == ("DENY", True)
+
+
+def _second_requirement(requirements: dict, acceptance: dict) -> None:
+    requirements["requirements"].append({**requirements["requirements"][0], "id": "BR-002"})
+
+
+def _second_requirement_that_is_listed(requirements: dict, acceptance: dict) -> None:
+    _second_requirement(requirements, acceptance)
+    acceptance["criteria"][0]["requirement_ids"].append("BR-002")
+
+
+def _second_criterion(**links: object) -> Callable[[dict, dict], None]:
+    def change(requirements: dict, acceptance: dict) -> None:
+        first = {key: value for key, value in acceptance["criteria"][0].items() if key != "requirement_ids"}
+        acceptance["criteria"].append({**first, "id": "TEST-BR-002", **links})
+    return change
+
+
+def _links_as_a_mapping(requirements: dict, acceptance: dict) -> None:
+    acceptance["criteria"][0]["requirement_ids"] = {"BR-001": "x"}
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (_second_requirement, "BR-002 names TEST-BR-001, which does not list it"),
+        (_second_criterion(requirement_ids=[]), "TEST-BR-002 lists no requirements"),
+        (_second_criterion(requirement_ids=None), "TEST-BR-002 lists no requirements"),
+        (_second_criterion(), "TEST-BR-002 lists no requirements"),
+        (_links_as_a_mapping, "TEST-BR-001 lists no requirements"),
+        (_second_requirement_that_is_listed, None),
+    ],
+    ids=["requirement-not-listed", "empty", "blank", "missing", "not-a-list", "both-listed-is-allowed"],
+)
+def test_requirements_must_be_listed_by_their_acceptance_test(
+    shared_project: tuple[Path, str, Path], without_conda: None, tmp_path: Path,
+    change: Callable[[dict, dict], None], problem: str | None,
+) -> None:
+    state, project, control = shared_project
+    names = ("requirements/REQUIREMENTS.yaml", "requirements/ACCEPTANCE_CRITERIA.yaml", "freezes/SPEC_FREEZE.json", "evidence/EVIDENCE.json")
+    original = {name: (control / name).read_bytes() for name in names}
+    documents = [yaml.safe_load(original[name]) for name in names[:2]]
+    try:
+        change(*documents)
+        for name, document in zip(names[:2], documents):
+            (control / name).write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        freeze_attached_spec(project, state)
+        # Repeat the evidence for the new freeze. The execution receipt is not repeated, because its check is a stub.
+        evidence = json.loads(original["evidence/EVIDENCE.json"])
+        evidence["test_results"]["spec_freeze_sha256"] = hashlib.sha256((control / "freezes/SPEC_FREEZE.json").read_bytes()).hexdigest()
+        (control / "evidence/EVIDENCE.json").write_text(json.dumps(evidence), encoding="utf-8")
+        note = tmp_path / "acceptance.md"
+        note.write_text("The bounded behavior was observed.")
+        for criterion in documents[1]["criteria"]:
+            record_attached_acceptance(project, criterion["id"], "PASS", note, True, state)
+        result = evaluate_attached_gate(project, state, write=False)
+    finally:
+        for name, content in original.items():
+            (control / name).write_bytes(content)
+    failed = {item["name"]: item["detail"] for item in result["checks"] if item["status"] != "PASS"}
+    assert failed == ({"requirements_validity": problem} if problem else {})
+    assert result["decision"] == ("DENY" if problem else "ALLOW")
 
 
 def test_malformed_runtime_name_denies(shared_project: tuple[Path, str, Path]) -> None:

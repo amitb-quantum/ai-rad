@@ -260,14 +260,20 @@ def _acceptance_check(acceptance: Any, requirements: Any) -> GateCheck:
         failures.append("duplicate requirement IDs")
     known_requirements = set(requirement_ids)
     known_criteria = set(criterion_ids)
+    listed = {item.get("id"): item.get("requirement_ids") or [] for item in criteria}
     for criterion in criteria:
-        unknown = set(criterion.get("requirement_ids", [])) - known_requirements
+        if not criterion.get("requirement_ids"):
+            failures.append(f"{criterion.get('id')} lists no requirements")
+            continue
+        unknown = set(criterion["requirement_ids"]) - known_requirements
         if unknown:
             failures.append(f"{criterion.get('id')} links unknown requirements {sorted(unknown)}")
     for requirement in requirement_records:
         criterion_id = requirement.get("acceptance_test")
         if criterion_id not in known_criteria:
             failures.append(f"{requirement.get('id')} links unknown criterion {criterion_id}")
+        elif requirement.get("id") not in listed[criterion_id]:
+            failures.append(f"{requirement.get('id')} names {criterion_id}, which does not list it")
     return GateCheck(
         "acceptance_criteria_validity",
         not failures and bool(criteria),

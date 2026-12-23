@@ -15,8 +15,11 @@ the first public tag.
   generated and attached projects. Previously some malformed fields stopped the
   gate with an error, which left an earlier `ALLOW` in `GATE_RESULT.json`;
 - an invalid attached-project manifest also replaces `RELEASE_REPORT.md`, which
-  previously kept its earlier decision; and
-- an attached-project manifest is invalid unless its project name and root are text.
+  previously kept its earlier decision;
+- an attached-project manifest is invalid unless its project name and root are text; and
+- both gates deny unless each requirement's `acceptance_test` names a criterion whose
+  `requirement_ids` lists that requirement, and unless every criterion lists at least
+  one. Previously a critical requirement could borrow another requirement's test.
 
 ## [0.1.1] - Unreleased
 

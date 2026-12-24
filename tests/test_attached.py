@@ -2,13 +2,15 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Callable
+import shutil
+from typing import Callable, Iterator
 
 from git import Actor, Repo
 import pytest
 from typer.testing import CliRunner
 import yaml
 
+import airad.attached
 from airad.cli import app
 from airad.execution import (
     ExecutionAttestationError,
@@ -21,10 +23,12 @@ from airad.attached import (
     AttachedProjectError,
     INTENT_SECTIONS,
     VALUE_SECTIONS,
+    _evidence_bindings,
     add_baseline_requirement,
     approve_scope,
     attach_project,
     attached_status,
+    bind_evaluator,
     evaluate_attached_gate,
     freeze_attached_spec,
     import_attached_junit,
@@ -726,3 +730,198 @@ def test_failed_execution_receipt_cannot_be_imported(tmp_path: Path) -> None:
     assert receipt["exit_code"] == 7
     with pytest.raises(ExecutionAttestationError, match="exited with 7"):
         import_attached_junit(project, junit, " ".join(command), state, Path(receipt["source"]))
+
+
+# --- One thing wrong at a time -------------------------------------------------------------------------------------
+# Each test starts from an allowed release, changes one thing, and requires exactly one check to deny.
+
+@pytest.fixture
+def allowed_project(shared_project: tuple[Path, str, Path], without_conda: None) -> Iterator[tuple[Path, str, Path]]:
+    """The shared project, which the gate allows. Puts its control files back afterwards."""
+    state, project, control = shared_project
+    before = {path: path.read_bytes() for path in control.rglob("*") if path.is_file()}
+    assert evaluate_attached_gate(project, state, write=False)["decision"] == "ALLOW"
+    yield shared_project
+    for path in control.rglob("*"):
+        if path.is_file() and path not in before:
+            path.unlink()
+    for path, content in before.items():
+        path.write_bytes(content)
+
+
+def _denied_by(project: str, state: Path) -> dict[str, str]:
+    result = evaluate_attached_gate(project, state, write=False)
+    failed = {item["name"]: item["detail"] for item in result["checks"] if item["status"] != "PASS"}
+    assert result["decision"] == ("DENY" if failed else "ALLOW")
+    return failed
+
+
+def _change_evidence(control: Path, record: str, **values: object) -> None:
+    path = control / "evidence/EVIDENCE.json"
+    evidence = json.loads(path.read_text(encoding="utf-8"))
+    (evidence["test_results"] if record == "test" else evidence["acceptance_results"][-1]).update(values)
+    path.write_text(json.dumps(evidence), encoding="utf-8")
+
+
+def _change_yaml(path: Path, change: Callable[[dict], object]) -> None:
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    change(document)
+    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "problem"),
+    [
+        ("approved_scope_sha256", "0" * 64, "different governed scope"),
+        ("target_commit", "0" * 40, "target Git commit changed"),
+        ("runtime", {}, "target runtime declaration changed"),
+        ("repository_policy_sha256", "0" * 64, "repository policy changed"),
+        ("source_snapshot", {}, "governed source changed"),
+        ("evaluator", None, "evaluator identity does not match"),
+        ("spec_freeze_sha256", "0" * 64, "different specification freeze"),
+        ("source", None, "source path is missing"),
+        ("source", "evidence/none.md", "evidence source is missing"),
+        ("source_sha256", "0" * 64, "evidence source content changed"),
+        ("source_bytes", 1, "evidence source content changed"),
+        ("result", "FAIL", "has no passing evidence"),
+    ],
+    ids=[
+        "scope", "commit", "runtime", "repository-policy", "source", "evaluator", "freeze",
+        "no-file-named", "file-missing", "file-hash", "file-size", "rejected",
+    ],
+)
+def test_acceptance_evidence_that_does_not_match_alone_denies(
+    allowed_project: tuple[Path, str, Path], field: str, value: object, problem: str,
+) -> None:
+    state, project, control = allowed_project
+    _change_evidence(control, "acceptance", **{field: value})
+    failed = _denied_by(project, state)
+    assert list(failed) == ["acceptance_evidence"]
+    assert problem in failed["acceptance_evidence"]
+
+
+def test_acceptance_evidence_outside_the_control_folder_alone_denies(
+    allowed_project: tuple[Path, str, Path], tmp_path: Path,
+) -> None:
+    state, project, control = allowed_project
+    outside = tmp_path / "outside.md"
+    outside.write_text("The bounded behavior was observed.")
+    _change_evidence(
+        control, "acceptance", source=os.path.relpath(outside, control.resolve()),
+        source_sha256=hashlib.sha256(outside.read_bytes()).hexdigest(), source_bytes=outside.stat().st_size,
+    )
+    failed = _denied_by(project, state)
+    assert list(failed) == ["acceptance_evidence"]
+    assert "escapes external control state" in failed["acceptance_evidence"]
+
+
+@pytest.mark.parametrize(
+    ("junit", "totals"),
+    [
+        ("<testsuite tests='2' failures='1' errors='0'/>", {"passed": 1, "failed": 1}),
+        ("<testsuite tests='2' failures='0' errors='1'/>", {"passed": 1, "errors": 1}),
+        ("<testsuite tests='2' failures='0' errors='0' skipped='2'/>", {"passed": 0, "skipped": 2}),
+        ("<testsuite tests='2' failures='1' errors='0'/>", {}),
+        ("not a JUnit file", {}),
+    ],
+    ids=["failure", "error", "every-test-skipped", "failure-hidden-by-the-totals", "unreadable"],
+)
+def test_test_results_that_are_not_a_pass_alone_deny(
+    allowed_project: tuple[Path, str, Path], junit: str, totals: dict[str, int],
+) -> None:
+    state, project, control = allowed_project
+    source = control / "evidence/other.xml"
+    source.write_text(junit)
+    _change_evidence(
+        control, "test", source="evidence/other.xml", source_bytes=source.stat().st_size,
+        source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(), **totals,
+    )
+    assert list(_denied_by(project, state)) == ["test_evidence"]
+
+
+def test_test_totals_not_imported_from_junit_alone_deny(allowed_project: tuple[Path, str, Path]) -> None:
+    state, project, control = allowed_project
+    _change_evidence(control, "test", importer="manual")
+    assert _denied_by(project, state) == {"test_evidence": "gate-eligible JUnit test evidence is missing"}
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (lambda manifest: manifest.pop("schema_version"), "manifest is missing required top-level fields"),
+        (lambda manifest: manifest["git"].update(repository_required=False), "manifest Git policy is malformed"),
+    ],
+    ids=["field-missing", "repository-not-required"],
+)
+def test_an_incomplete_manifest_alone_denies(
+    allowed_project: tuple[Path, str, Path], change: Callable[[dict], object], problem: str,
+) -> None:
+    state, project, control = allowed_project
+    _change_yaml(control / "manifest.yaml", change)
+    assert _denied_by(project, state) == {"manifest_validity": problem}
+
+
+def _repeat_evidence(control: Path, project: str, state: Path, *records: str) -> None:
+    """Freeze again and make these records agree with it. The receipt is not repeated, because its check is a stub."""
+    freeze_attached_spec(project, state)
+    for record in records:
+        _change_evidence(control, record, **_evidence_bindings(control, resolve_attached(project, state)[1]))
+
+
+@pytest.mark.parametrize(
+    ("name", "change", "check", "problem"),
+    [
+        ("REQUIREMENTS", {"class": "other"}, "requirements_validity", "BR-001 has invalid class or severity"),
+        ("REQUIREMENTS", {"severity": "Critical", "status": "active"}, "requirements_validity", "BR-001 has invalid class or severity"),
+        ("REQUIREMENTS", {"status": "active"}, "unresolved_critical_requirements", "unresolved: BR-001"),
+        ("ACCEPTANCE_CRITERIA", {"verification": ""}, "requirements_validity", "TEST-BR-001 has invalid verification or requirement links"),
+        ("ACCEPTANCE_CRITERIA", {"requirement_ids": ["BR-001", "BR-404"]}, "requirements_validity", "TEST-BR-001 has invalid verification or requirement links"),
+    ],
+    ids=["unknown-class", "misspelt-severity-hides-unverified", "critical-not-verified", "no-verification", "unknown-requirement"],
+)
+def test_one_invalid_requirement_field_alone_denies(
+    allowed_project: tuple[Path, str, Path], name: str, change: dict[str, object], check: str, problem: str,
+) -> None:
+    state, project, control = allowed_project
+    key = "requirements" if name == "REQUIREMENTS" else "criteria"
+    _change_yaml(control / f"requirements/{name}.yaml", lambda document: document[key][0].update(change))
+    _repeat_evidence(control, project, state, "test", "acceptance")
+    assert _denied_by(project, state) == {check: problem}
+
+
+def test_a_damaged_freeze_alone_denies_even_if_the_evidence_names_it(allowed_project: tuple[Path, str, Path]) -> None:
+    state, project, control = allowed_project
+    (control / "freezes/SPEC_FREEZE.json").write_text("{")
+    bindings = _evidence_bindings(control, resolve_attached(project, state)[1])
+    for record in ("test", "acceptance"):
+        _change_evidence(control, record, **bindings)
+    failed = _denied_by(project, state)
+    assert list(failed) == ["specification_freeze"]
+    assert "specification freeze is unavailable" in failed["specification_freeze"]
+
+
+def test_acceptance_from_before_airad_changed_alone_denies(
+    allowed_project: tuple[Path, str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state, project, control = allowed_project
+    package = tmp_path / "airad"
+    shutil.copytree(Path(airad.attached.__file__).parent, package, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr("airad.attached.__file__", str(package / "attached.py"))
+    assert _denied_by(project, state) == {}  # An identical copy is the same evaluator.
+    with (package / "spec.py").open("a", encoding="utf-8") as file:
+        file.write("\n# changed\n")
+    assert "evaluator_binding" in _denied_by(project, state)
+    bind_evaluator(project, state)
+    _repeat_evidence(control, project, state, "test")
+    failed = _denied_by(project, state)
+    assert list(failed) == ["acceptance_evidence"]
+    assert "evaluator identity does not match" in failed["acceptance_evidence"]
+
+
+@pytest.mark.parametrize(("statement", "verification"), [(" ", "Run the tests."), ("It MUST work.", " ")], ids=["statement", "verification"])
+def test_a_requirement_needs_a_statement_and_a_verification(
+    allowed_project: tuple[Path, str, Path], statement: str, verification: str,
+) -> None:
+    state, project, _ = allowed_project
+    with pytest.raises(AttachedProjectError, match="must not be empty"):
+        add_baseline_requirement(project, statement, "security", "critical", verification, state)

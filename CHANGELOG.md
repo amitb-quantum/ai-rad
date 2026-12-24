@@ -4,7 +4,7 @@ All notable changes to AI-RAD are documented here. The format follows Keep a
 Changelog principles, and the project intends to use Semantic Versioning after
 the first public tag.
 
-## [0.1.2] - Unreleased
+## [0.1.2] - 2026-12-23
 
 **Versions 0.1.0 and 0.1.1 could wrongly return `ALLOW`.** An `ALLOW` from either
 version does not rule out the cases below. Upgrade and run the gate again.
@@ -53,7 +53,7 @@ Anything that read the saved files instead of the exit status could be misled:
   found, the gate exits with status 2 and an earlier `ALLOW` stays on disk. Use
   the exit status, not only the saved files.
 
-## [0.1.1] - Unreleased
+## [0.1.1] - 2026-08-23
 
 ### Added
 
@@ -68,7 +68,7 @@ Anything that read the saved files instead of the exit status could be misled:
 - this continuity binding does not provide signed-runner, adversarial-execution,
   or proof-that-tests-ran-against-the-artifact guarantees.
 
-## [0.1.0] - Unreleased release candidate
+## [0.1.0] - 2026-08-23
 
 ### Added
 
@@ -93,4 +93,4 @@ Anything that read the saved files instead of the exit status could be misled:
 - the supported release-candidate platform is Ubuntu 26.04 LTS and Python 3.12;
 - attached execution receipts require an existing named conda environment;
 - the runner is not a security sandbox and receipts are not cryptographically signed;
-- no PyPI package, public repository, release, or `v0.1.0` tag exists yet.
+- AI-RAD is not published to PyPI.

@@ -2,17 +2,18 @@
 
 ## Supported versions
 
-AI-RAD is preparing its first public release. Until 0.1.0 is tagged, only the
-current release-candidate commit is considered for security fixes. After release,
-the latest 0.1.x version will be supported; older pre-1.0 versions may receive a
-fix only when practical.
+The latest 0.1.x version is supported. Older pre-1.0 versions may receive a fix
+only when practical.
+
+Versions 0.1.0 and 0.1.1 could wrongly return `ALLOW`. Use 0.1.2 or later; the cases
+are listed in the [changelog](CHANGELOG.md).
 
 ## Reporting a vulnerability
 
 Do not open a public issue containing exploit details, credentials, private
-repository data, or evidence artifacts. Before public hosting, report through the
-private channel from which you received this source. Once hosted on GitHub, use
-the repository's private vulnerability-reporting or Security Advisory interface.
+repository data, or evidence artifacts. If the repository's **Security** tab on GitHub
+offers **Report a vulnerability**, use that. If it does not, open an issue that says
+only that you have a security report and need a private channel, with no details.
 
 Include the affected commit or version, platform, minimal reproduction, impact,
 and whether the issue can cause a false `ALLOW`, evidence substitution, command

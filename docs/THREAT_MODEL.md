@@ -64,13 +64,13 @@ conda executable, and filesystem are not independently attested by AI-RAD.
 ## Runner warning
 
 `capture-execution` executes the requested target argv with the invoking user's
-permissions. AI-RAD 0.1.0 does not isolate the filesystem, network, process tree,
+permissions. AI-RAD 0.1.2 does not isolate the filesystem, network, process tree,
 devices, CPU, memory, or wall-clock use. A bounded argv is an auditability control,
 not a containment control. Do not run untrusted repositories or commands on a
 sensitive host. Use an independently configured container, VM, sandbox, network
 policy, resource limit, and disposable credentials when those controls are needed.
 
-## Explicit non-goals for 0.1.0
+## Explicit non-goals for 0.1.2
 
 - cryptographic signing, trusted timestamps, or transparency-log publication;
 - cryptographic remote-runner identity or admission;

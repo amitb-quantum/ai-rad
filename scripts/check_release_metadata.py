@@ -35,7 +35,7 @@ REQUIRED = (
 
 def main() -> int:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["version"] == airad.__version__ == "0.1.1"
+    assert project["version"] == airad.__version__ == "0.1.2"
     assert project["description"] == POSITIONING
     assert project["license"] == "Apache-2.0"
     assert "Apache License" in (ROOT / "LICENSE").read_text(encoding="utf-8")[:200]

@@ -7,14 +7,18 @@ from pathlib import Path
 import tempfile
 
 
-def atomic_write_text(path: Path, content: str) -> None:
-    """Flush content to a temporary file and atomically replace *path*."""
+def atomic_write_text(path: Path, content: str, errors: str = "strict") -> None:
+    """Flush content to a temporary file and atomically replace *path*.
+
+    A report that quotes untrusted text uses errors="backslashreplace", so that no text can stop it being written.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_name: str | None = None
     try:
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
+            errors=errors,
             dir=path.parent,
             prefix=f".{path.name}.",
             suffix=".tmp",

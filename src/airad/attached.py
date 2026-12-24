@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
 from git import InvalidGitRepositoryError, Repo
@@ -186,10 +186,18 @@ def _identity_matches(left: Any, right: Any) -> bool:
     )
 
 
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 def _load_yaml(path: Path) -> dict[str, Any]:
     try:
         value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, ValueError, RecursionError, yaml.YAMLError) as exc:  # Includes invalid UTF-8 and impossible dates.
         raise AttachedProjectError(f"cannot read {path}: {exc}") from exc
     if not isinstance(value, dict):
         raise AttachedProjectError(f"expected a YAML mapping in {path}")
@@ -201,7 +209,7 @@ def _load_json(path: Path, default: Any = None) -> Any:
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:  # Includes invalid JSON and invalid UTF-8.
         raise AttachedProjectError(f"cannot read {path}: {exc}") from exc
 
 
@@ -225,7 +233,7 @@ def _manifest_valid(manifest: Any) -> tuple[bool, str]:
     runtime = manifest.get("runtime")
     source = manifest.get("source")
     git = manifest.get("git")
-    if not isinstance(project, dict) or not project.get("name") or not project.get("root"):
+    if not isinstance(project, dict) or not _text(project.get("name")) or not _text(project.get("root")):
         return False, "manifest project is malformed"
     if not isinstance(runtime, dict) or runtime.get("type") != "conda" or not runtime.get("environment"):
         return False, "manifest runtime must name a conda environment"
@@ -335,11 +343,12 @@ def list_attached(state_home: Path | None = None) -> list[dict[str, Any]]:
         manifest_path = path / "manifest.yaml"
         if manifest_path.is_file():
             manifest = _load_yaml(manifest_path)
+            record = _mapping(manifest.get("project"))
             records.append({
-                "id": manifest.get("project", {}).get("id", path.name),
-                "name": manifest.get("project", {}).get("name"),
-                "root": manifest.get("project", {}).get("root"),
-                "scope": manifest.get("source", {}).get("approval"),
+                "id": _text(record.get("id")) or path.name,
+                "name": _text(record.get("name")),
+                "root": _text(record.get("root")),
+                "scope": _text(_mapping(manifest.get("source")).get("approval")),
             })
     return records
 
@@ -733,6 +742,7 @@ def _requirements_state(control: Path) -> tuple[Any, Any, list[str]]:
         failures.append("requirement IDs are not unique")
     if len(criterion_ids) != len(set(criterion_ids)):
         failures.append("acceptance criterion IDs are not unique")
+    listed = {item.get("id"): item.get("requirement_ids") or [] for item in criteria}
     for item in records:
         if item.get("origin") not in {"baseline", "discovery"}:
             failures.append(f"{item.get('id')} has unknown origin")
@@ -740,10 +750,123 @@ def _requirements_state(control: Path) -> tuple[Any, Any, list[str]]:
             failures.append(f"{item.get('id')} has invalid class or severity")
         if item.get("acceptance_test") not in set(criterion_ids):
             failures.append(f"{item.get('id')} links an unknown acceptance criterion")
+        elif item.get("id") not in listed[item.get("acceptance_test")]:
+            failures.append(f"{item.get('id')} names {item.get('acceptance_test')}, which does not list it")
     for item in criteria:
-        if not item.get("verification") or not set(item.get("requirement_ids", [])) <= set(requirement_ids):
+        if not isinstance(item.get("requirement_ids"), list) or not item["requirement_ids"]:
+            failures.append(f"{item.get('id')} lists no requirements")
+        elif not item.get("verification") or not set(item["requirement_ids"]) <= set(requirement_ids):
             failures.append(f"{item.get('id')} has invalid verification or requirement links")
     return requirements, acceptance, failures
+
+
+def _run_check(name: str, check: Callable[..., AttachedCheck], *arguments: Any) -> AttachedCheck:
+    """Run one check. If it cannot be evaluated, it denies the release instead of stopping the gate."""
+    try:
+        return check(*arguments)
+    except Exception as exc:
+        return AttachedCheck(name, "FAIL", f"check could not be evaluated: {type(exc).__name__}: {exc}")
+
+
+def _scope_check(source: dict[str, Any]) -> AttachedCheck:
+    current_scope_hash = scope_hash(source)
+    scope_ok = source.get("approval") == "APPROVED" and source.get("approved_scope_sha256") == current_scope_hash
+    return AttachedCheck(
+        "approved_governed_scope", "PASS" if scope_ok else "FAIL",
+        f"approved scope hash matches: {current_scope_hash}" if scope_ok else "scope is draft, changed, or missing its approval hash",
+    )
+
+
+def _intent_check(control: Path) -> AttachedCheck:
+    intent_failures = []
+    for relative, sections in (
+        ("intent/INTENT.md", INTENT_SECTIONS),
+        ("intent/VALUE_HYPOTHESIS.md", VALUE_SECTIONS),
+    ):
+        state, state_detail = markdown_state(control / relative, sections)
+        if state != "PASS":
+            intent_failures.append(f"{relative}={state} ({state_detail})")
+    return AttachedCheck(
+        "intent_completeness", "PASS" if not intent_failures else "FAIL",
+        "intent and value hypothesis are complete" if not intent_failures else "; ".join(intent_failures),
+    )
+
+
+def _test_evidence_check(control: Path, manifest: dict[str, Any], test: Any) -> AttachedCheck:
+    if not isinstance(test, dict) or test.get("importer") != "junit":
+        return AttachedCheck("test_evidence", "FAIL", "gate-eligible JUnit test evidence is missing")
+    file_ok, file_detail = _source_file_binding(control, test)
+    try:
+        binding_ok, binding_detail = _source_binding_detail(control, manifest, test)
+    except Exception as exc:
+        binding_ok, binding_detail = False, f"cannot verify evidence bindings: {exc}"
+    try:
+        parsed = parse_junit(control / test["source"])
+        totals = {key: test.get(key) for key in ("passed", "failed", "errors", "skipped")}
+        totals_ok = parsed == totals and parsed["passed"] > 0 and parsed["failed"] == 0 and parsed["errors"] == 0
+        totals_detail = f"JUnit totals={parsed}"
+    except Exception as exc:
+        totals_ok, totals_detail = False, f"cannot parse JUnit: {exc}"
+    test_ok = file_ok and binding_ok and totals_ok
+    return AttachedCheck(
+        "test_evidence", "PASS" if test_ok else "FAIL", f"{file_detail}; {binding_detail}; {totals_detail}",
+    )
+
+
+def _evaluated_source_check(manifest: dict[str, Any], test: Any, coverage_ok: bool) -> AttachedCheck:
+    current_snapshot = snapshot_attached(manifest) if coverage_ok else None
+    source_ok = isinstance(test, dict) and test.get("source_snapshot") == current_snapshot and bool(current_snapshot and current_snapshot["files"])
+    return AttachedCheck(
+        "evaluated_source_binding", "PASS" if source_ok else "FAIL",
+        f"snapshot matches {len(current_snapshot['files'])} governed files" if source_ok else "governed source does not match captured test state",
+    )
+
+
+def _critical_check(requirements: Any) -> AttachedCheck:
+    records = requirements.get("requirements", []) if isinstance(requirements, dict) else []
+    unresolved = [item.get("id", "unknown") for item in records if item.get("severity") == "critical" and item.get("status") != "verified"]
+    return AttachedCheck(
+        "unresolved_critical_requirements", "PASS" if not unresolved and bool(records) else "FAIL",
+        "no unresolved critical requirements" if not unresolved and records else f"unresolved: {', '.join(unresolved) if unresolved else 'requirements missing'}",
+    )
+
+
+def _acceptance_check(control: Path, manifest: dict[str, Any], acceptance: Any, evidence: dict[str, Any]) -> AttachedCheck:
+    criteria = acceptance.get("criteria", []) if isinstance(acceptance, dict) else []
+    latest = {item.get("criterion_id"): item for item in evidence.get("acceptance_results", []) if isinstance(item, dict)}
+    acceptance_failures = []
+    for criterion in criteria:
+        record = latest.get(criterion.get("id"))
+        if not record or record.get("result") != "PASS":
+            acceptance_failures.append(f"{criterion.get('id')} has no passing evidence")
+            continue
+        file_ok, file_detail = _source_file_binding(control, record)
+        try:
+            binding_ok, binding_detail = _source_binding_detail(control, manifest, record)
+        except Exception as exc:
+            binding_ok, binding_detail = False, f"cannot verify evidence bindings: {exc}"
+        if not file_ok:
+            acceptance_failures.append(file_detail)
+        if not binding_ok:
+            acceptance_failures.append(f"{criterion.get('id')}: {binding_detail}")
+    acceptance_ok = bool(criteria) and not acceptance_failures
+    return AttachedCheck(
+        "acceptance_evidence", "PASS" if acceptance_ok else "FAIL",
+        f"passing content-bound evidence covers {len(criteria)} criteria" if acceptance_ok else "; ".join(acceptance_failures or ["acceptance criteria are missing"]),
+    )
+
+
+def _write_gate_reports(control: Path, result: dict[str, Any], checks: list[AttachedCheck]) -> None:
+    adjudications = control / "adjudications"
+    atomic_write_text(adjudications / "GATE_RESULT.json", json.dumps(result, indent=2) + "\n")
+    lines = [
+        "# AI-RAD Attached-Project Gate", "", f"- Project: `{result['project_id']}`",
+        f"- Evaluated: `{result['evaluated_at']}`", f"- Decision: **{result['decision']}**",
+        f"- Policy: `{ATTACHED_POLICY_VERSION}` (fail closed)", "", "## Checks", "",
+    ]
+    lines.extend(f"- **{check.status} — {check.name}:** {check.detail}" for check in checks)
+    lines.extend(["", f"## Production Gate: {result['decision']}", ""])
+    atomic_write_text(adjudications / "RELEASE_REPORT.md", "\n".join(lines), errors="backslashreplace")
 
 
 def evaluate_attached_gate(
@@ -751,6 +874,7 @@ def evaluate_attached_gate(
 ) -> dict[str, Any]:
     control, manifest = resolve_attached(project, state_home)
     current_evaluator = evaluator_identity()
+    project_record = _mapping(manifest.get("project"))
     checks: list[AttachedCheck] = []
     valid, detail = _manifest_valid(manifest)
     checks.append(AttachedCheck("manifest_validity", "PASS" if valid else "FAIL", detail))
@@ -759,12 +883,12 @@ def evaluate_attached_gate(
             "schema_version": ATTACHED_SCHEMA_VERSION,
             "policy_version": ATTACHED_POLICY_VERSION,
             "evaluated_at": _now(),
-            "project_id": manifest.get("project", {}).get("id"),
+            "project_id": _text(project_record.get("id")),
             "decision": "DENY",
             "fail_closed": True,
             "evaluator": current_evaluator,
             "target": {
-                "root": manifest.get("project", {}).get("root"),
+                "root": _text(project_record.get("root")),
                 "git_commit": None,
             },
             "approved_scope_sha256": None,
@@ -772,22 +896,14 @@ def evaluate_attached_gate(
             "checks": [asdict(check) for check in checks],
         }
         if write:
-            atomic_write_text(
-                control / "adjudications/GATE_RESULT.json", json.dumps(result, indent=2) + "\n",
-            )
+            _write_gate_reports(control, result, checks)
         return result
     evaluator_ok = _identity_matches(manifest.get("evaluator"), current_evaluator)
     checks.append(AttachedCheck(
         "evaluator_binding", "PASS" if evaluator_ok else "FAIL",
         "manifest evaluator matches current executable package" if evaluator_ok else "manifest evaluator does not match current executable package",
     ))
-    source = manifest.get("source", {})
-    current_scope_hash = scope_hash(source)
-    scope_ok = source.get("approval") == "APPROVED" and source.get("approved_scope_sha256") == current_scope_hash
-    checks.append(AttachedCheck(
-        "approved_governed_scope", "PASS" if scope_ok else "FAIL",
-        f"approved scope hash matches: {current_scope_hash}" if scope_ok else "scope is draft, changed, or missing its approval hash",
-    ))
+    checks.append(_run_check("approved_governed_scope", _scope_check, manifest["source"]))
     try:
         governed, excluded, unknown = _scope_classification(manifest)
         coverage_ok = not unknown and bool(governed)
@@ -798,7 +914,7 @@ def evaluate_attached_gate(
     except Exception as exc:
         coverage_ok, coverage_detail = False, f"cannot classify tracked files: {exc}"
     checks.append(AttachedCheck("tracked_scope_coverage", "PASS" if coverage_ok else "FAIL", coverage_detail))
-    checks.append(_runtime_check(manifest))
+    checks.append(_run_check("target_runtime", _runtime_check, manifest))
     try:
         from .execution import assess_repository
         repository = assess_repository(manifest, control)
@@ -824,19 +940,12 @@ def evaluate_attached_gate(
     checks.append(AttachedCheck(
         "repository_link_submodule_semantics", "PASS" if semantics_ok else "FAIL", semantics_detail,
     ))
-    intent_failures = []
-    for relative, sections in (
-        ("intent/INTENT.md", INTENT_SECTIONS),
-        ("intent/VALUE_HYPOTHESIS.md", VALUE_SECTIONS),
-    ):
-        state, state_detail = markdown_state(control / relative, sections)
-        if state != "PASS":
-            intent_failures.append(f"{relative}={state} ({state_detail})")
-    checks.append(AttachedCheck(
-        "intent_completeness", "PASS" if not intent_failures else "FAIL",
-        "intent and value hypothesis are complete" if not intent_failures else "; ".join(intent_failures),
-    ))
-    requirements, acceptance, requirement_failures = _requirements_state(control)
+    checks.append(_run_check("intent_completeness", _intent_check, control))
+    try:
+        requirements, acceptance, requirement_failures = _requirements_state(control)
+    except Exception as exc:
+        requirements, acceptance = None, None
+        requirement_failures = [f"requirements or acceptance criteria are malformed: {type(exc).__name__}: {exc}"]
     checks.append(AttachedCheck(
         "requirements_validity", "PASS" if not requirement_failures else "FAIL",
         "requirements and acceptance criteria are valid" if not requirement_failures else "; ".join(requirement_failures),
@@ -857,100 +966,48 @@ def evaluate_attached_gate(
         evidence = {}
         checks.append(AttachedCheck("evidence_validity", "FAIL", str(exc)))
     else:
-        evidence_ok = isinstance(evidence.get("acceptance_results"), list) and (
+        evidence_ok = isinstance(evidence, dict) and isinstance(evidence.get("acceptance_results"), list) and (
             evidence.get("test_results") is None or isinstance(evidence.get("test_results"), dict)
         )
         checks.append(AttachedCheck(
             "evidence_validity", "PASS" if evidence_ok else "FAIL",
             "evidence document is structurally valid" if evidence_ok else "evidence document is malformed",
         ))
+        evidence = _mapping(evidence)
     test = evidence.get("test_results")
-    if not isinstance(test, dict) or test.get("importer") != "junit":
-        test_ok, test_detail = False, "gate-eligible JUnit test evidence is missing"
-    else:
-        file_ok, file_detail = _source_file_binding(control, test)
-        try:
-            binding_ok, binding_detail = _source_binding_detail(control, manifest, test)
-        except Exception as exc:
-            binding_ok, binding_detail = False, f"cannot verify evidence bindings: {exc}"
-        try:
-            parsed = parse_junit(control / test["source"])
-            totals = {key: test.get(key) for key in ("passed", "failed", "errors", "skipped")}
-            totals_ok = parsed == totals and parsed["passed"] > 0 and parsed["failed"] == 0 and parsed["errors"] == 0
-            totals_detail = f"JUnit totals={parsed}"
-        except Exception as exc:
-            totals_ok, totals_detail = False, f"cannot parse JUnit: {exc}"
-        test_ok = file_ok and binding_ok and totals_ok
-        test_detail = f"{file_detail}; {binding_detail}; {totals_detail}"
-    checks.append(AttachedCheck("test_evidence", "PASS" if test_ok else "FAIL", test_detail))
+    checks.append(_run_check("test_evidence", _test_evidence_check, control, manifest, test))
     try:
         from .execution import validate_bound_execution
         execution_status, execution_detail = validate_bound_execution(control, manifest, test)
     except Exception as exc:
         execution_status, execution_detail = "FAIL", f"execution receipt cannot be evaluated: {exc}"
     checks.append(AttachedCheck("execution_receipt", execution_status, execution_detail))
-    current_snapshot = snapshot_attached(manifest) if coverage_ok else None
-    source_ok = isinstance(test, dict) and test.get("source_snapshot") == current_snapshot and bool(current_snapshot and current_snapshot["files"])
-    checks.append(AttachedCheck(
-        "evaluated_source_binding", "PASS" if source_ok else "FAIL",
-        f"snapshot matches {len(current_snapshot['files'])} governed files" if source_ok else "governed source does not match captured test state",
-    ))
-    records = requirements.get("requirements", []) if isinstance(requirements, dict) else []
-    unresolved = [item.get("id", "unknown") for item in records if item.get("severity") == "critical" and item.get("status") != "verified"]
-    checks.append(AttachedCheck(
-        "unresolved_critical_requirements", "PASS" if not unresolved and bool(records) else "FAIL",
-        "no unresolved critical requirements" if not unresolved and records else f"unresolved: {', '.join(unresolved) if unresolved else 'requirements missing'}",
-    ))
-    criteria = acceptance.get("criteria", []) if isinstance(acceptance, dict) else []
-    latest = {item.get("criterion_id"): item for item in evidence.get("acceptance_results", []) if isinstance(item, dict)}
-    acceptance_failures = []
-    for criterion in criteria:
-        record = latest.get(criterion.get("id"))
-        if not record or record.get("result") != "PASS":
-            acceptance_failures.append(f"{criterion.get('id')} has no passing evidence")
-            continue
-        file_ok, file_detail = _source_file_binding(control, record)
-        try:
-            binding_ok, binding_detail = _source_binding_detail(control, manifest, record)
-        except Exception as exc:
-            binding_ok, binding_detail = False, f"cannot verify evidence bindings: {exc}"
-        if not file_ok:
-            acceptance_failures.append(file_detail)
-        if not binding_ok:
-            acceptance_failures.append(f"{criterion.get('id')}: {binding_detail}")
-    acceptance_ok = bool(criteria) and not acceptance_failures
-    checks.append(AttachedCheck(
-        "acceptance_evidence", "PASS" if acceptance_ok else "FAIL",
-        f"passing content-bound evidence covers {len(criteria)} criteria" if acceptance_ok else "; ".join(acceptance_failures or ["acceptance criteria are missing"]),
-    ))
+    checks.append(_run_check("evaluated_source_binding", _evaluated_source_check, manifest, test, coverage_ok))
+    checks.append(_run_check("unresolved_critical_requirements", _critical_check, requirements))
+    checks.append(_run_check("acceptance_evidence", _acceptance_check, control, manifest, acceptance, evidence))
     decision = "ALLOW" if all(check.status == "PASS" for check in checks) else "DENY"
+    try:
+        freeze_sha256 = _sha256(freeze_path) if freeze_path.is_file() else None
+    except OSError:
+        freeze_sha256 = None
     result = {
         "schema_version": ATTACHED_SCHEMA_VERSION,
         "policy_version": ATTACHED_POLICY_VERSION,
         "evaluated_at": _now(),
-        "project_id": manifest.get("project", {}).get("id"),
+        "project_id": _text(project_record.get("id")),
         "decision": decision,
         "fail_closed": True,
         "evaluator": current_evaluator,
         "target": {
-            "root": manifest.get("project", {}).get("root"),
+            "root": _text(project_record.get("root")),
             "git_commit": _safe_target_commit(manifest),
         },
-        "approved_scope_sha256": manifest.get("source", {}).get("approved_scope_sha256"),
-        "spec_freeze_sha256": _sha256(freeze_path) if freeze_path.is_file() else None,
+        "approved_scope_sha256": _text(manifest["source"].get("approved_scope_sha256")),
+        "spec_freeze_sha256": freeze_sha256,
         "checks": [asdict(check) for check in checks],
     }
     if write:
-        adjudications = control / "adjudications"
-        atomic_write_text(adjudications / "GATE_RESULT.json", json.dumps(result, indent=2) + "\n")
-        lines = [
-            "# AI-RAD Attached-Project Gate", "", f"- Project: `{result['project_id']}`",
-            f"- Evaluated: `{result['evaluated_at']}`", f"- Decision: **{decision}**",
-            f"- Policy: `{ATTACHED_POLICY_VERSION}` (fail closed)", "", "## Checks", "",
-        ]
-        lines.extend(f"- **{check.status} — {check.name}:** {check.detail}" for check in checks)
-        lines.extend(["", f"## Production Gate: {decision}", ""])
-        atomic_write_text(adjudications / "RELEASE_REPORT.md", "\n".join(lines))
+        _write_gate_reports(control, result, checks)
     return result
 
 
@@ -958,9 +1015,9 @@ def attached_status(project: str, state_home: Path | None = None) -> dict[str, A
     control, manifest = resolve_attached(project, state_home)
     result = evaluate_attached_gate(project, state_home, write=False)
     return {
-        "project": manifest["project"],
+        "project": {"id": control.name, "name": None, "root": None, **_mapping(manifest.get("project"))},
         "control_state": control.as_posix(),
-        "scope_approval": manifest["source"].get("approval"),
+        "scope_approval": _mapping(manifest.get("source")).get("approval"),
         "decision": result["decision"],
         "checks": result["checks"],
     }

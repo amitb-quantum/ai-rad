@@ -7,7 +7,7 @@
 - [Methodology](methodology.md) — the lifecycle and release-authority thesis.
 - [Architecture](ARCHITECTURE.md) — generated and attached project flows.
 - [Threat model](THREAT_MODEL.md) — trust boundaries, attacks, and residual risk.
-- [Limitations](LIMITATIONS.md) — what 0.1.0 does not claim.
+- [Limitations](LIMITATIONS.md) — what 0.1.2 does not claim.
 
 ## Assurance model
 

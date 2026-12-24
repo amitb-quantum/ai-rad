@@ -51,4 +51,4 @@ jobs:
           python -m venv /tmp/airad-wheel-smoke
           /tmp/airad-wheel-smoke/bin/python -m pip install dist/*.whl
           /tmp/airad-wheel-smoke/bin/airad --help
-          /tmp/airad-wheel-smoke/bin/python -c "import airad; assert airad.__version__ == '0.1.1'"
+          /tmp/airad-wheel-smoke/bin/python -c "import airad; assert airad.__version__ == '0.1.2'"

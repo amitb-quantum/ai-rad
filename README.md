@@ -5,7 +5,7 @@
 > **The code may be vibe-coded. The release is not.**
 
 [![CI](https://github.com/amitb-quantum/ai-rad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/amitb-quantum/ai-rad/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v0.1.1-green)](https://github.com/amitb-quantum/ai-rad)
+[![Version](https://img.shields.io/badge/version-v0.1.2-green)](https://github.com/amitb-quantum/ai-rad)
 [![Python](https://img.shields.io/badge/Python-3.12-blue)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
 [![Release Gate](https://img.shields.io/badge/Release%20Gate-Fail--Closed-critical)](docs/ASSURANCE_INVARIANTS.md)
@@ -225,7 +225,7 @@ python -m pip install .
 airad --help
 ```
 
-The native AI-RAD project workflow does not require conda. Conda is required only for attached-project execution attestation in 0.1.0. The primary validated development platform for 0.1.0 is Ubuntu 26.04 LTS with Python 3.12.
+The native AI-RAD project workflow does not require conda. Conda is required only for attached-project execution attestation in 0.1.2. The primary validated development platform for 0.1.2 is Ubuntu 26.04 LTS with Python 3.12.
 
 For development and the runnable example:
 

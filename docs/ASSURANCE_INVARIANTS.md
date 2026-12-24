@@ -17,4 +17,4 @@ AI-RAD's release decision follows these public invariants:
 The implementation-level M3–M6 records remain available in
 [DEVELOPMENT_ASSURANCE_INVARIANTS.md](DEVELOPMENT_ASSURANCE_INVARIANTS.md) and the
 milestone adjudications. Where historical language differs, this document and the
-current code define the 0.1.0 public framing.
+current code define the 0.1.2 public framing.
